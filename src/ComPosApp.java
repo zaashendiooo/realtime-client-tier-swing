@@ -2,6 +2,8 @@ import api.auth.AuthApiClient;
 import api.kasir.MenuApiClient;
 import api.kasir.TransaksiApiClient;
 import common.api.ApiClient;
+import common.api.RealtimeEvent;
+import common.api.WebSocketClientHandler;
 import common.config.AppConfig;
 import common.session.UserSession;
 import common.theme.ThemeConfig;
@@ -10,28 +12,40 @@ import controller.kasir.TransaksiController;
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import model.auth.Role;
 import model.auth.User;
 import model.kasir.CartItem;
+import model.kasir.DetailTransaksi;
 import model.kasir.MenuItem;
 import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 import view.MainFrame;
 import view.auth.LoginFrame;
+import view.kasir.KustomisasiMenuDialog;
 import view.kasir.MenuCardPanel;
+import view.kasir.RiwayatTransaksiPanel;
+import view.kasir.StrukDialog;
 import view.kasir.TerminalKasirPanel;
 
 /**
  * Entry point utama Client-Tier Desktop ComPOS (Composed Point of Sale) — Kopi Kenangan.
  *
- * <p>Argumen opsional:
- * - {@code --login}      : Membuka LoginFrame terlebih dahulu sebelum MainFrame.
+ * <p>Secara default membuka {@link LoginFrame}. Argumen opsional:
+ * - {@code --login}      : Membuka LoginFrame terlebih dahulu (perilaku default).
+ * - {@code --direct}     : Membuka MainFrame langsung untuk pintasan pengujian.
  * - {@code --smoke-test} : Menjalankan verifikasi end-to-end (live PHP+MySQL atau mock) & anti-clipping UI.
+ * - {@code --ws-test}    : Menjalankan verifikasi E2E Realtime WebSocket 3-Tier.
  */
 public final class ComPosApp {
 
@@ -41,46 +55,173 @@ public final class ComPosApp {
     public static void main(String[] args) throws Exception {
         ThemeConfig.setupLookAndFeel();
 
-        boolean startWithLogin = false;
+        boolean startDirect = false;
         boolean smokeTest = false;
+        boolean wsTest = false;
         if (args != null) {
             for (String arg : args) {
-                if ("--login".equalsIgnoreCase(arg)) {
-                    startWithLogin = true;
+                if ("--direct".equalsIgnoreCase(arg)) {
+                    startDirect = true;
                 } else if ("--smoke-test".equalsIgnoreCase(arg)) {
                     smokeTest = true;
+                } else if ("--ws-test".equalsIgnoreCase(arg)) {
+                    wsTest = true;
                 }
             }
         }
 
+        if (wsTest) {
+            runLiveWebSocketE2ETest();
+            return;
+        }
         if (smokeTest) {
             runSmokeTest();
             return;
         }
 
-        final boolean openLogin = startWithLogin;
+        final boolean openDirect = startDirect;
         SwingUtilities.invokeLater(() -> {
-            if (openLogin) {
-                new LoginFrame().setVisible(true);
-            } else {
-                // Pastikan sesi default aktif (Neza Shendio Nugraha [KASIR])
+            if (openDirect) {
                 UserSession.getCurrentUser();
                 new MainFrame().setVisible(true);
+            } else {
+                new LoginFrame().setVisible(true);
             }
         });
     }
 
     private static void runSmokeTest() throws Exception {
-        if (!"Neza Shendio Nugraha".equals(UserSession.getCurrentUser().getNama())
-                || !"NS".equals(UserSession.getCurrentUser().getInitials())
-                || UserSession.getCurrentUser().getRole() != Role.KASIR) {
-            throw new AssertionError("Default user session mismatch");
+        try {
+            if (!"Neza Shendio Nugraha".equals(UserSession.getCurrentUser().getNama())
+                    || !"NS".equals(UserSession.getCurrentUser().getInitials())
+                    || UserSession.getCurrentUser().getRole() != Role.KASIR) {
+                throw new AssertionError("Default user session mismatch");
+            }
+
+            if (!AppConfig.USE_MOCK_DATA) {
+                runLive3TierSmokeTest();
+            } else {
+                runMockSmokeTest();
+            }
+        } finally {
+            WebSocketClientHandler.getInstance().shutdown();
+        }
+    }
+
+    private static void runLiveWebSocketE2ETest() throws Exception {
+        if (!ApiClient.isServerReachable()) {
+            throw new AssertionError("PHP server is not reachable at " + AppConfig.API_BASE_URL);
         }
 
-        if (!AppConfig.USE_MOCK_DATA) {
-            runLive3TierSmokeTest();
-        } else {
-            runMockSmokeTest();
+        WebSocketClientHandler wsHandler = WebSocketClientHandler.getInstance();
+        CountDownLatch connectedLatch = new CountDownLatch(1);
+        CountDownLatch createdLatch = new CountDownLatch(1);
+        CountDownLatch deletedLatch = new CountDownLatch(1);
+        AtomicReference<RealtimeEvent> createdEventRef = new AtomicReference<>();
+        AtomicReference<RealtimeEvent> deletedEventRef = new AtomicReference<>();
+        AtomicReference<String> expectedNotaRef = new AtomicReference<>();
+
+        Consumer<Boolean> statusListener = isConnected -> {
+            if (Boolean.TRUE.equals(isConnected)) {
+                connectedLatch.countDown();
+            }
+        };
+        Consumer<RealtimeEvent> eventListener = ev -> {
+            if (ev == null) {
+                return;
+            }
+            String targetNota = expectedNotaRef.get();
+            if ("TRANSAKSI_BARU".equals(ev.getEvent())) {
+                Transaksi payload = ev.getDataAs(Transaksi.class);
+                if (payload != null && targetNota != null && targetNota.equals(payload.getNoNota())) {
+                    createdEventRef.set(ev);
+                    createdLatch.countDown();
+                }
+            } else if ("TRANSAKSI_DIHAPUS".equals(ev.getEvent())) {
+                Transaksi payload = ev.getDataAs(Transaksi.class);
+                if (payload != null && targetNota != null && targetNota.equals(payload.getNoNota())) {
+                    deletedEventRef.set(ev);
+                    deletedLatch.countDown();
+                }
+            }
+        };
+
+        wsHandler.addStatusListener(statusListener);
+        wsHandler.addEventListener(eventListener);
+
+        try {
+            wsHandler.connectAsync();
+            if (!wsHandler.isConnected() && !connectedLatch.await(3, TimeUnit.SECONDS)) {
+                throw new AssertionError("WebSocket client failed to connect to " + AppConfig.WS_SERVER_URL);
+            }
+
+            MenuApiClient menuApi = new MenuApiClient();
+            List<MenuItem> menus = menuApi.fetchAllMenu();
+            MenuItem americano = menus.stream()
+                    .filter(m -> "KK-CF-002".equals(m.getKodeMenu()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("Menu KK-CF-002 missing"));
+
+            String nota = "TRX-WSE2E-" + (System.currentTimeMillis() % 1000000L);
+            expectedNotaRef.set(nota);
+
+            DetailTransaksi detail = new DetailTransaksi(
+                    americano.getKodeMenu(),
+                    americano.getNamaMenu(),
+                    "Regular",
+                    "Ice",
+                    "WS E2E Test",
+                    americano.getHargaRegular(),
+                    1,
+                    americano.getHargaRegular());
+            Transaksi trx = new Transaksi(
+                    nota,
+                    LocalDateTime.now(),
+                    "Neza Shendio Nugraha",
+                    "Tunai",
+                    americano.getHargaRegular(),
+                    0L,
+                    americano.getHargaRegular(),
+                    20000L,
+                    20000L - americano.getHargaRegular(),
+                    "Diproses",
+                    Collections.singletonList(detail));
+            trx.setUsernameKasir("kasir");
+
+            TransaksiApiClient trxApi = new TransaksiApiClient();
+            Transaksi saved = null;
+            try {
+                saved = trxApi.saveTransaksi(trx);
+                if (!createdLatch.await(3, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Did not receive TRANSAKSI_BARU over WebSocket for " + nota);
+                }
+            } finally {
+                if (saved != null) {
+                    ApiClient.delete("/transaksi/" + saved.getNoNota());
+                }
+            }
+
+            if (!deletedLatch.await(3, TimeUnit.SECONDS)) {
+                throw new AssertionError("Did not receive TRANSAKSI_DIHAPUS over WebSocket for " + nota);
+            }
+
+            RealtimeEvent createdEv = createdEventRef.get();
+            RealtimeEvent deletedEv = deletedEventRef.get();
+            if (createdEv == null || createdEv.getTimestamp().isBlank()) {
+                throw new AssertionError("TRANSAKSI_BARU event missing timestamp");
+            }
+            if (deletedEv == null || deletedEv.getTimestamp().isBlank()) {
+                throw new AssertionError("TRANSAKSI_DIHAPUS event missing timestamp");
+            }
+
+            System.out.println("WS_E2E_TEST_OK: wsUrl=" + AppConfig.WS_SERVER_URL
+                    + ", nota=" + nota
+                    + ", createdTs=" + createdEv.getTimestamp()
+                    + ", deletedTs=" + deletedEv.getTimestamp());
+        } finally {
+            wsHandler.removeStatusListener(statusListener);
+            wsHandler.removeEventListener(eventListener);
+            wsHandler.shutdown();
         }
     }
 
@@ -119,13 +260,17 @@ public final class ComPosApp {
             });
 
             // Tunggu LoadMenuWorker selesai memuat 12 menu dari server PHP (maks 5 detik)
+            // dan beri waktu hingga 1.5 detik bagi WebSocket handshake bila server port 3000 aktif
             long deadline = System.currentTimeMillis() + 5000L;
+            long wsGraceDeadline = System.currentTimeMillis() + 1800L;
             while (System.currentTimeMillis() < deadline) {
                 final boolean[] ready = {false};
                 SwingUtilities.invokeAndWait(() -> {
                     MainFrame mf = frameRef.get();
-                    if (mf.getTerminalKasirPanel().getRenderedCardCount() == 12
-                            && mf.getSyncStatusText().contains("3-Tier Live")) {
+                    boolean menusReady = mf.getTerminalKasirPanel().getRenderedCardCount() == 12
+                            && mf.getSyncStatusText().contains("3-Tier Live");
+                    boolean wsReady = mf.getSyncStatusText().contains("• WS)");
+                    if (menusReady && (wsReady || System.currentTimeMillis() >= wsGraceDeadline)) {
                         ready[0] = true;
                     }
                 });
@@ -135,16 +280,14 @@ public final class ComPosApp {
                 Thread.sleep(100);
             }
 
+            verifyUiEndToEnd(frameRef.get(), menus.get(0), page.getItems().get(0), uiSummary);
+
             SwingUtilities.invokeAndWait(() -> {
                 MainFrame mf = frameRef.get();
-                mf.validate();
-                verifyMainFrameGeometry(mf, uiSummary);
                 if (!mf.getSyncStatusText().contains("3-Tier Live")) {
                     throw new AssertionError("Expected 3-Tier Live indicator, got: " + mf.getSyncStatusText());
                 }
                 mf.dispose();
-                LoginFrame lf = new LoginFrame();
-                lf.dispose();
             });
         } else {
             uiSummary.append(", ui=HEADLESS_SKIPPED");
@@ -154,6 +297,7 @@ public final class ComPosApp {
                 + ", totalTransactions=" + page.getTotalItems()
                 + ", page1Items=" + page.getItems().size()
                 + ", auth=" + loggedIn.getNama()
+                + ", wsConnected=" + WebSocketClientHandler.getInstance().isConnected()
                 + uiSummary);
     }
 
@@ -223,6 +367,7 @@ public final class ComPosApp {
 
         final StringBuilder uiSummary = new StringBuilder();
         if (!GraphicsEnvironment.isHeadless()) {
+            final AtomicReference<MainFrame> frameRef = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> {
                 MainFrame mf = new MainFrame();
                 mf.setVisible(true);
@@ -230,11 +375,10 @@ public final class ComPosApp {
                     mf.setSize(1280, 720);
                 }
                 mf.validate();
-                verifyMainFrameGeometry(mf, uiSummary);
-                mf.dispose();
-                LoginFrame lf = new LoginFrame();
-                lf.dispose();
+                frameRef.set(mf);
             });
+            verifyUiEndToEnd(frameRef.get(), menus.get(0), trxTunai, uiSummary);
+            SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
         } else {
             uiSummary.append(", ui=HEADLESS_SKIPPED");
         }
@@ -245,7 +389,136 @@ public final class ComPosApp {
                 + uiSummary);
     }
 
+    private static void verifyUiEndToEnd(
+            MainFrame mf,
+            MenuItem sampleMenu,
+            Transaksi sampleTrx,
+            StringBuilder uiSummary) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            mf.validate();
+            verifyMainFrameGeometry(mf, uiSummary);
+
+            // Verifikasi dialog KustomisasiMenuDialog tanpa badge stok terpotong
+            KustomisasiMenuDialog kustomDlg = new KustomisasiMenuDialog(mf, sampleMenu, 49, null);
+            kustomDlg.validate();
+            int stockRight = kustomDlg.getStockBadge().getX() + kustomDlg.getStockBadge().getWidth();
+            if (stockRight > kustomDlg.getHeaderPanel().getWidth()) {
+                kustomDlg.dispose();
+                throw new AssertionError("Stock badge clipped in KustomisasiMenuDialog: "
+                        + stockRight + " > " + kustomDlg.getHeaderPanel().getWidth());
+            }
+            kustomDlg.dispose();
+
+            // Verifikasi StrukDialog 42 karakter, non-focusable, non-editable, padding simetris
+            StrukDialog strukDlg = new StrukDialog(mf, sampleTrx);
+            strukDlg.validate();
+            if (strukDlg.getTxtReceipt().isEditable() || strukDlg.getTxtReceipt().isFocusable()) {
+                strukDlg.dispose();
+                throw new AssertionError("StrukDialog txtReceipt must be non-editable and non-focusable");
+            }
+            if (!strukDlg.getTxtReceipt().getText().contains("==========================================")) {
+                strukDlg.dispose();
+                throw new AssertionError("Expected 42-char divider in StrukDialog");
+            }
+            Point receiptLoc = SwingUtilities.convertPoint(
+                    strukDlg.getTxtReceipt().getParent(),
+                    strukDlg.getTxtReceipt().getLocation(),
+                    strukDlg.getPaperCard());
+            int leftMargin = receiptLoc.x;
+            int rightMargin = strukDlg.getPaperCard().getWidth()
+                    - (receiptLoc.x + strukDlg.getTxtReceipt().getWidth());
+            if (Math.abs(leftMargin - rightMargin) > 4 || leftMargin < 16) {
+                strukDlg.dispose();
+                throw new AssertionError("Asymmetric receipt margins in StrukDialog: left="
+                        + leftMargin + ", right=" + rightMargin);
+            }
+            strukDlg.dispose();
+
+            // Verifikasi LoginFrame bersih tanpa nilai default
+            LoginFrame lf = new LoginFrame();
+            if (!lf.getUsernameText().isEmpty() || !lf.getPasswordText().isEmpty()) {
+                lf.dispose();
+                throw new AssertionError("Expected empty username and password on LoginFrame");
+            }
+            lf.dispose();
+
+            // Verifikasi navigasi ke Transaksi & mulai loading state
+            mf.navigateTo(MainFrame.CARD_TRANSAKSI);
+            if (!MainFrame.CARD_TRANSAKSI.equals(mf.getActiveCardKey())) {
+                throw new AssertionError("Kasir failed navigating to TRANSAKSI");
+            }
+        });
+
+        // Tunggu RiwayatTransaksiPanel selesai memuat & menampilkan status "● Ready"
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            final boolean[] ready = {false};
+            SwingUtilities.invokeAndWait(() -> {
+                RiwayatTransaksiPanel rtp = mf.getRiwayatTransaksiPanel();
+                if (!rtp.isLoadingState() && rtp.getStatusAndTotalText().contains("Ready")) {
+                    ready[0] = true;
+                }
+            });
+            if (ready[0]) {
+                break;
+            }
+            Thread.sleep(60);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            RiwayatTransaksiPanel rtp = mf.getRiwayatTransaksiPanel();
+            if (rtp.isLoadingState() || rtp.isProgressBarVisible()
+                    || !rtp.getStatusAndTotalText().contains("Ready")
+                    || !rtp.getStatusAndTotalText().contains("transaksi")) {
+                throw new AssertionError("Expected Ready indicator with count, got: " + rtp.getStatusAndTotalText());
+            }
+
+            mf.navigateTo(MainFrame.CARD_TERMINAL_KASIR);
+            if (!MainFrame.CARD_TERMINAL_KASIR.equals(mf.getActiveCardKey())) {
+                throw new AssertionError("Kasir failed returning to KASIR");
+            }
+
+            // Verifikasi strict RBAC untuk BARISTA & MANAGER
+            try {
+                UserSession.switchPreviewRole(Role.BARISTA);
+                MainFrame mfBarista = new MainFrame();
+                mfBarista.setSize(1280, 720);
+                mfBarista.validate();
+                if (!MainFrame.CARD_ANTREAN_BARISTA.equals(mfBarista.getActiveCardKey())
+                        || !Arrays.asList(MainFrame.CARD_ANTREAN_BARISTA, MainFrame.CARD_KETERSEDIAAN_STOK)
+                                .equals(mfBarista.getVisibleNavKeys())) {
+                    mfBarista.dispose();
+                    throw new AssertionError("Barista RBAC mismatch: active=" + mfBarista.getActiveCardKey()
+                            + ", nav=" + mfBarista.getVisibleNavKeys());
+                }
+                mfBarista.dispose();
+
+                UserSession.switchPreviewRole(Role.MANAGER);
+                MainFrame mfManager = new MainFrame();
+                mfManager.setSize(1280, 720);
+                mfManager.validate();
+                if (!MainFrame.CARD_DASHBOARD.equals(mfManager.getActiveCardKey())
+                        || !Arrays.asList(
+                                        MainFrame.CARD_DASHBOARD,
+                                        MainFrame.CARD_PRODUK_MENU,
+                                        MainFrame.CARD_LAPORAN,
+                                        MainFrame.CARD_PENGGUNA)
+                                .equals(mfManager.getVisibleNavKeys())) {
+                    mfManager.dispose();
+                    throw new AssertionError("Manager RBAC mismatch: active=" + mfManager.getActiveCardKey()
+                            + ", nav=" + mfManager.getVisibleNavKeys());
+                }
+                mfManager.dispose();
+            } finally {
+                UserSession.switchPreviewRole(Role.KASIR);
+            }
+        });
+    }
+
     private static void verifyMainFrameGeometry(MainFrame mf, StringBuilder uiSummary) {
+        if (MainFrame.SHOW_ALL_SIDEBAR_PREVIEW || AppConfig.SHOW_ALL_SIDEBAR_PREVIEW) {
+            throw new AssertionError("Expected strict RBAC (SHOW_ALL_SIDEBAR_PREVIEW = false)");
+        }
         if (mf.getProfileChip().getHeight() != 38) {
             throw new AssertionError("Expected ProfileChip height 38, got " + mf.getProfileChip().getHeight());
         }
@@ -257,6 +530,27 @@ public final class ComPosApp {
         }
         if (!"KASIR".equals(mf.getRoleBadgeText())) {
             throw new AssertionError("Expected role badge KASIR, got " + mf.getRoleBadgeText());
+        }
+
+        // Pastikan tombol footer sidebar tidak terpotong ke kanan
+        Point switchLoc = SwingUtilities.convertPoint(
+                mf.getBtnSwitchAccount().getParent(),
+                mf.getBtnSwitchAccount().getLocation(),
+                mf.getSidebarContainer());
+        int switchRight = switchLoc.x + mf.getBtnSwitchAccount().getWidth();
+        if (switchRight > mf.getSidebarContainer().getWidth() - 6) {
+            throw new AssertionError("Sidebar footer button clipped: "
+                    + switchRight + " vs " + mf.getSidebarContainer().getWidth());
+        }
+
+        // Pastikan sidebar Kasir hanya menampilkan menu Kasir
+        if (!Arrays.asList(MainFrame.CARD_TERMINAL_KASIR, MainFrame.CARD_TRANSAKSI)
+                .equals(mf.getVisibleNavKeys())) {
+            throw new AssertionError("Expected strict KASIR nav items, got " + mf.getVisibleNavKeys());
+        }
+        mf.navigateTo(MainFrame.CARD_DASHBOARD);
+        if (!MainFrame.CARD_TERMINAL_KASIR.equals(mf.getActiveCardKey())) {
+            throw new AssertionError("Strict RBAC failed: KASIR navigated to DASHBOARD");
         }
 
         TerminalKasirPanel tkp = mf.getTerminalKasirPanel();
@@ -307,23 +601,6 @@ public final class ComPosApp {
         uiSummary.append(", ui=LIVE(chipH=").append(mf.getProfileChip().getHeight())
                 .append(", status=").append(mf.getSyncStatusText())
                 .append(", viewportW=").append(viewportW)
-                .append(", row1Cols=3, cardsVerified=12)");
-
-        String[] allCards = {
-                MainFrame.CARD_TRANSAKSI,
-                MainFrame.CARD_ANTREAN_BARISTA,
-                MainFrame.CARD_KETERSEDIAAN_STOK,
-                MainFrame.CARD_DASHBOARD,
-                MainFrame.CARD_PRODUK_MENU,
-                MainFrame.CARD_LAPORAN,
-                MainFrame.CARD_PENGGUNA,
-                MainFrame.CARD_TERMINAL_KASIR
-        };
-        for (String card : allCards) {
-            mf.navigateTo(card);
-            if (!card.equals(mf.getActiveCardKey())) {
-                throw new AssertionError("Navigation failed for card: " + card);
-            }
-        }
+                .append(", row1Cols=3, cardsVerified=12, strictRBAC=OK)");
     }
 }

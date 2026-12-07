@@ -344,7 +344,7 @@ public class TerminalKasirPanel extends JPanel {
                         Object[] options = {"Coba Hubungkan Ulang", "Tutup"};
                         int choice = JOptionPane.showOptionDialog(
                                 owner,
-                                lastOfflineError + "\n\nTips: Jalankan start-compos-3tier.bat atau pastikan PHP berjalan di port 8000.",
+                                lastOfflineError + "\n\nTips: Pastikan MySQL aktif dan server PHP berjalan di port 8000 (php -S localhost:8000 -t public public/router.php).",
                                 "Koneksi Server PHP Gagal",
                                 JOptionPane.YES_NO_OPTION,
                                 JOptionPane.WARNING_MESSAGE,
@@ -356,6 +356,22 @@ public class TerminalKasirPanel extends JPanel {
                         }
                     }
                 });
+    }
+
+    /**
+     * Memuat ulang katalog menu dari server PHP secara senyap (dipicu event WebSocket).
+     */
+    public void refreshCatalogSilently() {
+        controller.loadMenus(
+                menus -> {
+                    backendOffline = false;
+                    lastOfflineError = "";
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.TRUE, null);
+                    }
+                    renderCatalogCards();
+                },
+                err -> System.err.println("Silent menu sync failed: " + err));
     }
 
     private void selectCategory(String category) {

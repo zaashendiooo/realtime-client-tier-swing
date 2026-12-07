@@ -19,12 +19,14 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
@@ -35,9 +37,12 @@ import view.kasir.tablemodel.TransaksiTableModel;
 /**
  * Panel Riwayat Transaksi Kasir (Sidebar: Transaksi).
  * Menyediakan filter Nomor Nota, Metode, Rentang Tanggal, JTable bersih,
- * Pagination, dan aksi melihat/mencetak ulang Struk.
+ * indikator animasi loading + status "● Ready", Pagination, dan aksi cetak ulang Struk.
  */
 public class RiwayatTransaksiPanel extends JPanel {
+
+    private static final String[] SPINNER_FRAMES = {"◐", "◓", "◑", "◒"};
+    private static final String[] DOT_FRAMES = {".", "..", "..."};
 
     private final TransaksiController controller;
     private final TransaksiTableModel tableModel;
@@ -47,13 +52,21 @@ public class RiwayatTransaksiPanel extends JPanel {
     private JComboBox<String> cmbMetode;
     private JTextField txtDariTanggal;
     private JTextField txtSampaiTanggal;
+    private JButton btnTerapkan;
+    private JButton btnReset;
 
     private JTable tblTransaksi;
-    private JLabel lblTotalCount;
+    private JProgressBar loadingProgressBar;
+    private JLabel lblStatusAndTotal;
     private JButton btnPrev;
     private JLabel lblPageInfo;
     private JButton btnNext;
     private Consumer<Boolean> serverStatusListener;
+
+    private Timer loadingAnimTimer;
+    private boolean isLoading = false;
+    private String baseLoadingMessage = "Sedang memuat data transaksi";
+    private int animTick = 0;
 
     public RiwayatTransaksiPanel(TransaksiController controller) {
         this.controller = controller;
@@ -64,7 +77,7 @@ public class RiwayatTransaksiPanel extends JPanel {
 
         initHeader();
         initMainCard();
-        refreshTableAndFooter();
+        initLoadingTimer();
         if (AppConfig.USE_MOCK_DATA) {
             reloadData();
         }
@@ -72,6 +85,26 @@ public class RiwayatTransaksiPanel extends JPanel {
 
     public void setServerStatusListener(Consumer<Boolean> listener) {
         this.serverStatusListener = listener;
+    }
+
+    private void initLoadingTimer() {
+        loadingAnimTimer = new Timer(130, e -> {
+            if (!isLoading) {
+                return;
+            }
+            String spinner = SPINNER_FRAMES[animTick % SPINNER_FRAMES.length];
+            String dots = DOT_FRAMES[animTick % DOT_FRAMES.length];
+            lblStatusAndTotal.setText(spinner + " " + baseLoadingMessage + dots);
+            animTick++;
+        });
+    }
+
+    @Override
+    public void removeNotify() {
+        if (loadingAnimTimer != null && loadingAnimTimer.isRunning()) {
+            loadingAnimTimer.stop();
+        }
+        super.removeNotify();
     }
 
     private void initHeader() {
@@ -114,11 +147,11 @@ public class RiwayatTransaksiPanel extends JPanel {
         txtSampaiTanggal.setPreferredSize(new Dimension(135, 38));
         txtSampaiTanggal.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "dd/MM/yyyy");
 
-        JButton btnTerapkan = ThemeConfig.createTerracottaButton("Terapkan", 10);
+        btnTerapkan = ThemeConfig.createTerracottaButton("Terapkan", 10);
         btnTerapkan.setPreferredSize(new Dimension(100, 38));
         btnTerapkan.addActionListener(e -> applyFilters());
 
-        JButton btnReset = ThemeConfig.createOutlineButton("Reset", 10);
+        btnReset = ThemeConfig.createOutlineButton("Reset", 10);
         btnReset.setPreferredSize(new Dimension(90, 38));
         btnReset.addActionListener(e -> resetFilters());
 
@@ -174,13 +207,29 @@ public class RiwayatTransaksiPanel extends JPanel {
         tableScroll.getViewport().setBackground(ThemeConfig.SURFACE);
         card.add(tableScroll, "grow");
 
-        // Footer Pagination
-        JPanel footer = new JPanel(new BorderLayout());
+        // Footer Status Loading/Ready + Pagination
+        JPanel footer = new JPanel(new BorderLayout(16, 0));
         footer.setOpaque(false);
 
-        lblTotalCount = new JLabel("0 transaksi");
-        lblTotalCount.setFont(ThemeConfig.FONT_BODY);
-        lblTotalCount.setForeground(ThemeConfig.TEXT_SECONDARY);
+        JPanel statusPanel = new JPanel(new MigLayout("insets 0, gapx 10, hidemode 3, aligny center", "[][]", "[34!, center]"));
+        statusPanel.setOpaque(false);
+
+        loadingProgressBar = new JProgressBar();
+        loadingProgressBar.setIndeterminate(false);
+        loadingProgressBar.setPreferredSize(new Dimension(90, 6));
+        loadingProgressBar.setMinimumSize(new Dimension(90, 6));
+        loadingProgressBar.setMaximumSize(new Dimension(90, 6));
+        loadingProgressBar.setForeground(ThemeConfig.ACCENT_COBALT);
+        loadingProgressBar.setBackground(ThemeConfig.ACCENT_COBALT_SOFT);
+        loadingProgressBar.setBorderPainted(false);
+        loadingProgressBar.setVisible(false);
+
+        lblStatusAndTotal = new JLabel(" ");
+        lblStatusAndTotal.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblStatusAndTotal.setForeground(ThemeConfig.TEXT_PRIMARY);
+
+        statusPanel.add(loadingProgressBar);
+        statusPanel.add(lblStatusAndTotal);
 
         JPanel pagination = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         pagination.setOpaque(false);
@@ -188,9 +237,9 @@ public class RiwayatTransaksiPanel extends JPanel {
         btnPrev = ThemeConfig.createOutlineButton("Sebelumnya", 8);
         btnPrev.setPreferredSize(new Dimension(112, 34));
         btnPrev.addActionListener(e -> {
-            if (controller.canPrevPage()) {
+            if (!isLoading && controller.canPrevPage()) {
                 controller.prevPage();
-                reloadData();
+                reloadData("Sedang memuat halaman sebelumnya...");
             }
         });
 
@@ -203,9 +252,9 @@ public class RiwayatTransaksiPanel extends JPanel {
         btnNext = ThemeConfig.createOutlineButton("Berikutnya", 8);
         btnNext.setPreferredSize(new Dimension(112, 34));
         btnNext.addActionListener(e -> {
-            if (controller.canNextPage()) {
+            if (!isLoading && controller.canNextPage()) {
                 controller.nextPage();
-                reloadData();
+                reloadData("Sedang memuat halaman berikutnya...");
             }
         });
 
@@ -213,7 +262,7 @@ public class RiwayatTransaksiPanel extends JPanel {
         pagination.add(lblPageInfo);
         pagination.add(btnNext);
 
-        footer.add(lblTotalCount, BorderLayout.WEST);
+        footer.add(statusPanel, BorderLayout.WEST);
         footer.add(pagination, BorderLayout.EAST);
         card.add(footer, "growx");
 
@@ -331,24 +380,29 @@ public class RiwayatTransaksiPanel extends JPanel {
     }
 
     public void reloadData() {
-        btnPrev.setEnabled(false);
-        btnNext.setEnabled(false);
+        reloadData("Sedang memuat data transaksi...");
+    }
+
+    public void reloadData(String customLoadingMessage) {
+        setLoadingState(true, customLoadingMessage);
         controller.loadTransaksi(
                 () -> {
                     if (serverStatusListener != null) {
                         serverStatusListener.accept(Boolean.TRUE);
                     }
-                    refreshTableAndFooter();
+                    refreshTableRowsAndPages();
+                    setLoadingState(false, null);
                 },
                 err -> {
                     if (serverStatusListener != null) {
                         serverStatusListener.accept(Boolean.FALSE);
                     }
-                    refreshTableAndFooter();
+                    refreshTableRowsAndPages();
+                    setLoadingState(false, "Gagal memuat data");
                     Object[] options = {"Coba Hubungkan Ulang", "Tutup"};
                     int choice = JOptionPane.showOptionDialog(
                             SwingUtilities.getWindowAncestor(this),
-                            err + "\n\nTips: Jalankan start-compos-3tier.bat atau nyalakan server PHP di port 8000.",
+                            err + "\n\nTips: Pastikan MySQL aktif dan server PHP berjalan di port 8000 (php -S localhost:8000 -t public public/router.php).",
                             "Gagal Memuat Transaksi",
                             JOptionPane.YES_NO_OPTION,
                             JOptionPane.ERROR_MESSAGE,
@@ -361,6 +415,74 @@ public class RiwayatTransaksiPanel extends JPanel {
                 });
     }
 
+    /**
+     * Memuat ulang riwayat transaksi secara senyap tanpa pop-up (dipicu event WebSocket).
+     */
+    public void reloadDataSilently() {
+        controller.loadTransaksi(
+                () -> {
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.TRUE);
+                    }
+                    refreshTableRowsAndPages();
+                    if (!isLoading) {
+                        setLoadingState(false, null);
+                    }
+                },
+                err -> System.err.println("Silent transaksi sync failed: " + err));
+    }
+
+    private void setLoadingState(boolean loading, String customMessage) {
+        if (loading) {
+            isLoading = true;
+            baseLoadingMessage = (customMessage != null && !customMessage.isBlank())
+                    ? customMessage.replaceAll("\\.+$", "").trim()
+                    : "Sedang memuat data transaksi";
+            animTick = 1;
+
+            // Sembunyikan total transaksi lama saat proses loading berjalan
+            lblStatusAndTotal.setForeground(ThemeConfig.ACCENT_COBALT);
+            lblStatusAndTotal.setText("◐ " + baseLoadingMessage + "...");
+
+            loadingProgressBar.setVisible(true);
+            loadingProgressBar.setIndeterminate(true);
+            if (loadingAnimTimer != null && !loadingAnimTimer.isRunning()) {
+                loadingAnimTimer.start();
+            }
+
+            btnPrev.setEnabled(false);
+            btnNext.setEnabled(false);
+            btnTerapkan.setEnabled(false);
+            btnReset.setEnabled(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        } else {
+            isLoading = false;
+            if (loadingAnimTimer != null && loadingAnimTimer.isRunning()) {
+                loadingAnimTimer.stop();
+            }
+            loadingProgressBar.setIndeterminate(false);
+            loadingProgressBar.setVisible(false);
+            setCursor(Cursor.getDefaultCursor());
+
+            btnTerapkan.setEnabled(true);
+            btnReset.setEnabled(true);
+            btnPrev.setEnabled(controller.canPrevPage());
+            btnNext.setEnabled(controller.canNextPage());
+
+            if (customMessage != null && !customMessage.isBlank()) {
+                lblStatusAndTotal.setForeground(ThemeConfig.DANGER);
+                lblStatusAndTotal.setText("● " + customMessage);
+            } else {
+                lblStatusAndTotal.setForeground(ThemeConfig.TEXT_PRIMARY);
+                lblStatusAndTotal.setText("<html><span style='color:#1E7E34;'>&#9679; Ready</span>"
+                        + "<span style='color:#6E655F;'>&nbsp;&nbsp;&bull;&nbsp;&nbsp;</span>"
+                        + "<span style='color:#1E1B18;'>" + controller.getFormattedTotalCountText() + "</span></html>");
+            }
+        }
+        revalidate();
+        repaint();
+    }
+
     private void applyFilters() {
         try {
             controller.applyFilter(
@@ -368,7 +490,7 @@ public class RiwayatTransaksiPanel extends JPanel {
                     (String) cmbMetode.getSelectedItem(),
                     txtDariTanggal.getText(),
                     txtSampaiTanggal.getText());
-            reloadData();
+            reloadData("Sedang memuat data transaksi...");
         } catch (IllegalArgumentException ex) {
             JOptionPane.showMessageDialog(
                     SwingUtilities.getWindowAncestor(this),
@@ -384,14 +506,25 @@ public class RiwayatTransaksiPanel extends JPanel {
         txtDariTanggal.setText("");
         txtSampaiTanggal.setText("");
         controller.resetFilter();
-        reloadData();
+        reloadData("Sedang memuat data transaksi...");
     }
 
-    private void refreshTableAndFooter() {
+    private void refreshTableRowsAndPages() {
         tableModel.setRows(controller.getCurrentPageItems());
-        lblTotalCount.setText(controller.getFormattedTotalCountText());
         lblPageInfo.setText(controller.getPageInfoText());
-        btnPrev.setEnabled(controller.canPrevPage());
-        btnNext.setEnabled(controller.canNextPage());
+    }
+
+    // ==================== GETTERS UNTUK VERIFIKASI OTOMATIS ====================
+
+    public boolean isLoadingState() {
+        return isLoading;
+    }
+
+    public boolean isProgressBarVisible() {
+        return loadingProgressBar != null && loadingProgressBar.isVisible();
+    }
+
+    public String getStatusAndTotalText() {
+        return lblStatusAndTotal != null ? lblStatusAndTotal.getText() : "";
     }
 }

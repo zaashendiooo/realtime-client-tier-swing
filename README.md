@@ -7,8 +7,18 @@ Fondasi aplikasi desktop **Java Swing** berbasis arsitektur **3-Tier Realtime (M
 - `src/common/` — Konfigurasi (`AppConfig`), tema Sand/Terracotta/Cobalt (`ThemeConfig`, `RoundedPanel`), `WrapLayout`, `UserSession`, serta klien HTTP & WebSocket (`ApiClient`, `WebSocketClientHandler`).
 - `src/model/`, `src/view/`, `src/controller/`, `src/worker/`, `src/api/` — Dipisahkan per peran (`auth`, `kasir`, `barista`, `manager`) sehingga rekan tim Barista & Manager dapat bekerja paralel pada paket masing-masing tanpa konflik merge.
 
-## Cara Compile & Menjalankan
-### Melalui Terminal (PowerShell)
+## Menjalankan Arsitektur 3-Tier Realtime Lengkap
+1. **Realtime Server (Node.js WebSocket, port `3000`):**
+```powershell
+cd "c:\Users\Alexander Zawa\Documents\tugasbesar\realtime-websocket-server"
+node server.js
+```
+2. **Application-Tier (PHP REST API + MySQL `compos_db`, port `8000`):**
+```powershell
+cd "c:\laragon\www\realtime-application-tier-php"
+php -S localhost:8000 -t public public/router.php
+```
+### Menjalankan Client-Tier Java Swing
 ```powershell
 if (Test-Path bin) { Remove-Item -Recurse -Force bin }
 New-Item -ItemType Directory -Path bin | Out-Null
@@ -17,9 +27,9 @@ javac -encoding UTF-8 -cp "lib/*" -d bin $files
 java -cp "bin;lib/*" ComPosApp
 ```
 
-Untuk memulai dari form login:
+Secara default aplikasi membuka **Form Login** dan memfilter menu sidebar secara ketat sesuai peran pengguna (`KASIR`, `BARISTA`, `MANAGER`). Untuk pintasan pengujian langsung ke Frame Utama Kasir:
 ```powershell
-java -cp "bin;lib/*" ComPosApp --login
+java -cp "bin;lib/*" ComPosApp --direct
 ```
 
 ## Akun Demo (Sesuai Studi Kasus Excel)

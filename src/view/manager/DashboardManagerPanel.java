@@ -274,4 +274,10 @@ public class DashboardManagerPanel extends JPanel {
             }
         }
     }
+
+
+
+    public void onRealtimeEvent(String eventName, model.kasir.Transaksi trx, String timestamp) {
+        javax.swing.SwingUtilities.invokeLater(this::reloadData);
+    }
 }

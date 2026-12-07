@@ -3,7 +3,6 @@ package worker.kasir;
 import api.kasir.MenuApiClient;
 import api.kasir.TransaksiApiClient;
 import common.api.ApiClient;
-import common.api.WebSocketClientHandler;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.SwingWorker;
@@ -43,9 +42,7 @@ public class SaveTransaksiWorker extends SwingWorker<Transaksi, Void> {
     @Override
     protected Transaksi doInBackground() throws Exception {
         menuApiClient.deductStock(cartSnapshot);
-        Transaksi saved = transaksiApiClient.saveTransaksi(transaksi);
-        WebSocketClientHandler.getInstance().sendJsonEvent("ORDER_CREATED", saved);
-        return saved;
+        return transaksiApiClient.saveTransaksi(transaksi);
     }
 
     @Override

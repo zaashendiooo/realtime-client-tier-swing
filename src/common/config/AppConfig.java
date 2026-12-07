@@ -20,7 +20,7 @@ public final class AppConfig {
     public static final String API_BASE_URL = "http://localhost:8000/api";
 
     /** URL Realtime Server (WebSocket) */
-    public static final String WS_SERVER_URL = "ws://localhost:8081";
+    public static final String WS_SERVER_URL = "ws://localhost:3000";
 
     /** Sesuai dataset Excel studi kasus, Total Bayar = jumlah subtotal item tanpa tambahan PB1 terpisah */
     public static final double PAJAK_PB1_RATE = 0.0;
@@ -35,5 +35,5 @@ public final class AppConfig {
      * untuk kebutuhan preview Frame Utama satu kelompok.
      * Jika false, MainFrame memfilter menu sidebar secara ketat sesuai Role user yang login.
      */
-    public static boolean SHOW_ALL_SIDEBAR_PREVIEW = true;
+    public static boolean SHOW_ALL_SIDEBAR_PREVIEW = false;
 }
