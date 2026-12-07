@@ -55,6 +55,7 @@ public class KasirController {
                     if (menus != null) {
                         masterMenus.addAll(menus);
                     }
+                    syncCartMenuReferences();
                     if (onSuccess != null) {
                         onSuccess.accept(getFilteredMenus());
                     }
@@ -67,6 +68,25 @@ public class KasirController {
         List<MenuItem> menus = menuApiClient.fetchAllMenu();
         masterMenus.clear();
         masterMenus.addAll(menus);
+        syncCartMenuReferences();
+    }
+
+    private void syncCartMenuReferences() {
+        for (CartItem ci : cartItems) {
+            MenuItem cartMenu = ci.getMenuItem();
+            if (cartMenu == null) {
+                continue;
+            }
+            for (MenuItem latest : masterMenus) {
+                if (latest.getId().equals(cartMenu.getId())) {
+                    cartMenu.setStok(latest.getStok());
+                    cartMenu.setActive(latest.isActive());
+                    cartMenu.setHargaRegular(latest.getHargaRegular());
+                    cartMenu.setHargaLarge(latest.getHargaLarge());
+                    break;
+                }
+            }
+        }
     }
 
     public String getActiveCategory() {
@@ -115,7 +135,14 @@ public class KasirController {
         if (menu == null) {
             return 0;
         }
-        return Math.max(0, menu.getStok() - getCartQtyForMenu(menu.getId()));
+        int latestStock = menu.getStok();
+        for (MenuItem m : masterMenus) {
+            if (m.getId().equals(menu.getId())) {
+                latestStock = m.getStok();
+                break;
+            }
+        }
+        return Math.max(0, latestStock - getCartQtyForMenu(menu.getId()));
     }
 
     public List<CartItem> getCartItems() {

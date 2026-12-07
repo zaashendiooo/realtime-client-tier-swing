@@ -1,5 +1,6 @@
 package view;
 
+import common.api.RealtimeEvent;
 import common.api.WebSocketClientHandler;
 import common.config.AppConfig;
 import common.session.UserSession;
@@ -48,6 +49,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import model.auth.Role;
 import model.auth.User;
+import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 import view.auth.LoginFrame;
 import view.barista.AntreanBaristaPanel;
@@ -117,6 +119,7 @@ public class MainFrame extends JFrame {
     private KelolaPenggunaPanel kelolaPenggunaPanel;
 
     private final Consumer<Boolean> wsStatusListener = connected -> SwingUtilities.invokeLater(this::updateSyncIndicator);
+    private final Consumer<RealtimeEvent> wsEventListener = event -> SwingUtilities.invokeLater(() -> handleRealtimeEvent(event));
     private Boolean phpBackendOnline = null;
 
     public MainFrame() {
@@ -137,6 +140,7 @@ public class MainFrame extends JFrame {
         bindResponsiveResize();
 
         WebSocketClientHandler.getInstance().addStatusListener(wsStatusListener);
+        WebSocketClientHandler.getInstance().addEventListener(wsEventListener);
         WebSocketClientHandler.getInstance().connectAsync();
         updateSyncIndicator();
         updateProfileChip();
@@ -281,6 +285,9 @@ public class MainFrame extends JFrame {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (!AppConfig.USE_MOCK_DATA) {
+                    if (!WebSocketClientHandler.getInstance().isConnected()) {
+                        WebSocketClientHandler.getInstance().reconnectNow();
+                    }
                     if (CARD_TRANSAKSI.equals(activeCardKey)) {
                         riwayatTransaksiPanel.reloadData();
                     } else {
@@ -515,10 +522,19 @@ public class MainFrame extends JFrame {
         }
 
         if (Boolean.TRUE.equals(phpBackendOnline)) {
-            lblSyncStatus.setText("● Tersinkron (3-Tier Live)");
-            lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
-            lblSyncStatus.setCursor(Cursor.getDefaultCursor());
-            lblSyncStatus.setToolTipText("Terhubung ke PHP Application-Tier (" + AppConfig.API_BASE_URL + ")");
+            boolean wsConnected = WebSocketClientHandler.getInstance().isConnected();
+            if (wsConnected) {
+                lblSyncStatus.setText("● Tersinkron (3-Tier Live • WS)");
+                lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
+                lblSyncStatus.setCursor(Cursor.getDefaultCursor());
+                lblSyncStatus.setToolTipText("Terhubung ke PHP (" + AppConfig.API_BASE_URL
+                        + ") & WebSocket (" + AppConfig.WS_SERVER_URL + ")");
+            } else {
+                lblSyncStatus.setText("● Tersinkron (3-Tier Live • WS Offline)");
+                lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
+                lblSyncStatus.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                lblSyncStatus.setToolTipText("PHP API aktif, WebSocket offline. Jalankan 'node server.js' di port 3000 atau klik untuk hubungkan ulang.");
+            }
         } else if (Boolean.FALSE.equals(phpBackendOnline)) {
             lblSyncStatus.setText("● Server PHP Offline");
             lblSyncStatus.setForeground(ThemeConfig.DANGER);
@@ -541,11 +557,55 @@ public class MainFrame extends JFrame {
         profileChip.repaint();
     }
 
+    private void handleRealtimeEvent(RealtimeEvent event) {
+        if (event == null) {
+            return;
+        }
+        String ev = event.getEvent();
+        if (ev.isBlank()) {
+            return;
+        }
+
+        Transaksi trx = ("TRANSAKSI_BARU".equalsIgnoreCase(ev) || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev))
+                ? event.getDataAs(Transaksi.class)
+                : null;
+
+        if ("TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)) {
+            Transaksi deletedStub = event.getDataAs(Transaksi.class);
+            if (deletedStub != null && deletedStub.getNoNota() != null) {
+                trx = deletedStub;
+            }
+        }
+
+        if ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
+                || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
+                || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)
+                || "MENU_DIPERBARUI".equalsIgnoreCase(ev)
+                || "STOK_DIPERBARUI".equalsIgnoreCase(ev)) {
+            if (!AppConfig.USE_MOCK_DATA) {
+                terminalKasirPanel.refreshCatalogSilently();
+                if (CARD_TRANSAKSI.equals(activeCardKey)) {
+                    riwayatTransaksiPanel.reloadDataSilently();
+                }
+            }
+            antreanBaristaPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+            dashboardManagerPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+        }
+    }
+
     private void openLoginFrame() {
         WebSocketClientHandler.getInstance().removeStatusListener(wsStatusListener);
+        WebSocketClientHandler.getInstance().removeEventListener(wsEventListener);
         LoginFrame login = new LoginFrame();
         login.setVisible(true);
         dispose();
+    }
+
+    @Override
+    public void dispose() {
+        WebSocketClientHandler.getInstance().removeStatusListener(wsStatusListener);
+        WebSocketClientHandler.getInstance().removeEventListener(wsEventListener);
+        super.dispose();
     }
 
     private String capitalizeFirst(String text) {

@@ -7,8 +7,18 @@ Fondasi aplikasi desktop **Java Swing** berbasis arsitektur **3-Tier Realtime (M
 - `src/common/` — Konfigurasi (`AppConfig`), tema Sand/Terracotta/Cobalt (`ThemeConfig`, `RoundedPanel`), `WrapLayout`, `UserSession`, serta klien HTTP & WebSocket (`ApiClient`, `WebSocketClientHandler`).
 - `src/model/`, `src/view/`, `src/controller/`, `src/worker/`, `src/api/` — Dipisahkan per peran (`auth`, `kasir`, `barista`, `manager`) sehingga rekan tim Barista & Manager dapat bekerja paralel pada paket masing-masing tanpa konflik merge.
 
-## Cara Compile & Menjalankan
-### Melalui Terminal (PowerShell)
+## Menjalankan Arsitektur 3-Tier Realtime Lengkap
+1. **Realtime Server (Node.js WebSocket, port `3000`):**
+```powershell
+cd "c:\Users\Alexander Zawa\Documents\tugasbesar\realtime-websocket-server"
+node server.js
+```
+2. **Application-Tier (PHP REST API + MySQL `compos_db`, port `8000`):**
+```powershell
+cd "c:\laragon\www\realtime-application-tier-php"
+php -S localhost:8000 -t public public/router.php
+```
+3. **Client-Tier (Java Swing Desktop):**
 ```powershell
 if (Test-Path bin) { Remove-Item -Recurse -Force bin }
 New-Item -ItemType Directory -Path bin | Out-Null

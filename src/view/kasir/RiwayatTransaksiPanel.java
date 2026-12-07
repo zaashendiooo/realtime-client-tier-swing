@@ -348,7 +348,7 @@ public class RiwayatTransaksiPanel extends JPanel {
                     Object[] options = {"Coba Hubungkan Ulang", "Tutup"};
                     int choice = JOptionPane.showOptionDialog(
                             SwingUtilities.getWindowAncestor(this),
-                            err + "\n\nTips: Jalankan start-compos-3tier.bat atau nyalakan server PHP di port 8000.",
+                            err + "\n\nTips: Pastikan MySQL aktif dan server PHP berjalan di port 8000 (php -S localhost:8000 -t public public/router.php).",
                             "Gagal Memuat Transaksi",
                             JOptionPane.YES_NO_OPTION,
                             JOptionPane.ERROR_MESSAGE,
@@ -359,6 +359,20 @@ public class RiwayatTransaksiPanel extends JPanel {
                         SwingUtilities.invokeLater(this::reloadData);
                     }
                 });
+    }
+
+    /**
+     * Memuat ulang riwayat transaksi secara senyap tanpa pop-up (dipicu event WebSocket).
+     */
+    public void reloadDataSilently() {
+        controller.loadTransaksi(
+                () -> {
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.TRUE);
+                    }
+                    refreshTableAndFooter();
+                },
+                err -> System.err.println("Silent transaksi sync failed: " + err));
     }
 
     private void applyFilters() {
