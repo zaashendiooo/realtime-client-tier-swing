@@ -2,6 +2,7 @@ package worker.kasir;
 
 import api.kasir.MenuApiClient;
 import api.kasir.TransaksiApiClient;
+import common.api.ApiClient;
 import common.api.WebSocketClientHandler;
 import java.util.List;
 import java.util.function.Consumer;
@@ -56,9 +57,8 @@ public class SaveTransaksiWorker extends SwingWorker<Transaksi, Void> {
             }
         } catch (Exception ex) {
             ex.printStackTrace();
-            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             if (onError != null) {
-                onError.accept("Gagal menyimpan transaksi: " + cause.getMessage());
+                onError.accept(ApiClient.formatWorkerError("Gagal menyimpan transaksi", ex));
             }
         }
     }

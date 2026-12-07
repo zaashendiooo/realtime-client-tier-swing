@@ -2,6 +2,7 @@ package api.kasir;
 
 import com.google.gson.reflect.TypeToken;
 import common.api.ApiClient;
+import common.api.ApiResponse;
 import common.config.AppConfig;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -72,17 +73,30 @@ public class MenuApiClient {
     }
 
     public List<Kategori> fetchAllKategori() {
+        if (!AppConfig.USE_MOCK_DATA) {
+            try {
+                String json = ApiClient.get("/kategori");
+                Type responseType = new TypeToken<ApiResponse<List<Kategori>>>() { }.getType();
+                ApiResponse<List<Kategori>> apiResp = ApiClient.getGson().fromJson(json, responseType);
+                if (apiResp != null && apiResp.getData() != null) {
+                    return apiResp.getData();
+                }
+            } catch (Exception ignored) {
+                // Fallback ke daftar kategori default bila belum terhubung
+            }
+        }
         return new ArrayList<>(MOCK_KATEGORI);
     }
 
     public List<MenuItem> fetchAllMenu() throws Exception {
         if (!AppConfig.USE_MOCK_DATA) {
             String json = ApiClient.get("/menu");
-            Type listType = new TypeToken<List<MenuItem>>() { }.getType();
-            List<MenuItem> remote = ApiClient.getGson().fromJson(json, listType);
-            if (remote != null) {
-                return remote;
+            Type responseType = new TypeToken<ApiResponse<List<MenuItem>>>() { }.getType();
+            ApiResponse<List<MenuItem>> apiResp = ApiClient.getGson().fromJson(json, responseType);
+            if (apiResp != null && apiResp.getData() != null) {
+                return apiResp.getData();
             }
+            return new ArrayList<>();
         }
 
         synchronized (MOCK_MENUS) {
@@ -112,6 +126,9 @@ public class MenuApiClient {
      * Mengurangi stok pada repositori lokal setelah transaksi berhasil diproses.
      */
     public void deductStock(List<CartItem> items) {
+        if (!AppConfig.USE_MOCK_DATA) {
+            return;
+        }
         if (items == null || items.isEmpty()) {
             return;
         }

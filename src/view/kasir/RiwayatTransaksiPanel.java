@@ -1,6 +1,7 @@
 package view.kasir;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import common.config.AppConfig;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.kasir.TransaksiController;
@@ -11,6 +12,7 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -51,6 +53,7 @@ public class RiwayatTransaksiPanel extends JPanel {
     private JButton btnPrev;
     private JLabel lblPageInfo;
     private JButton btnNext;
+    private Consumer<Boolean> serverStatusListener;
 
     public RiwayatTransaksiPanel(TransaksiController controller) {
         this.controller = controller;
@@ -62,7 +65,13 @@ public class RiwayatTransaksiPanel extends JPanel {
         initHeader();
         initMainCard();
         refreshTableAndFooter();
-        reloadData();
+        if (AppConfig.USE_MOCK_DATA) {
+            reloadData();
+        }
+    }
+
+    public void setServerStatusListener(Consumer<Boolean> listener) {
+        this.serverStatusListener = listener;
     }
 
     private void initHeader() {
@@ -179,20 +188,25 @@ public class RiwayatTransaksiPanel extends JPanel {
         btnPrev = ThemeConfig.createOutlineButton("Sebelumnya", 8);
         btnPrev.setPreferredSize(new Dimension(112, 34));
         btnPrev.addActionListener(e -> {
-            controller.prevPage();
-            refreshTableAndFooter();
+            if (controller.canPrevPage()) {
+                controller.prevPage();
+                reloadData();
+            }
         });
 
         lblPageInfo = new JLabel("1 / 1", SwingConstants.CENTER);
         lblPageInfo.setFont(ThemeConfig.FONT_BODY_BOLD);
         lblPageInfo.setForeground(ThemeConfig.TEXT_PRIMARY);
-        lblPageInfo.setPreferredSize(new Dimension(56, 34));
+        lblPageInfo.setMinimumSize(new Dimension(72, 34));
+        lblPageInfo.setBorder(new EmptyBorder(0, 8, 0, 8));
 
         btnNext = ThemeConfig.createOutlineButton("Berikutnya", 8);
         btnNext.setPreferredSize(new Dimension(112, 34));
         btnNext.addActionListener(e -> {
-            controller.nextPage();
-            refreshTableAndFooter();
+            if (controller.canNextPage()) {
+                controller.nextPage();
+                reloadData();
+            }
         });
 
         pagination.add(btnPrev);
@@ -317,13 +331,34 @@ public class RiwayatTransaksiPanel extends JPanel {
     }
 
     public void reloadData() {
+        btnPrev.setEnabled(false);
+        btnNext.setEnabled(false);
         controller.loadTransaksi(
-                this::refreshTableAndFooter,
-                err -> JOptionPane.showMessageDialog(
-                        SwingUtilities.getWindowAncestor(this),
-                        err,
-                        "Gagal Memuat Transaksi",
-                        JOptionPane.ERROR_MESSAGE));
+                () -> {
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.TRUE);
+                    }
+                    refreshTableAndFooter();
+                },
+                err -> {
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.FALSE);
+                    }
+                    refreshTableAndFooter();
+                    Object[] options = {"Coba Hubungkan Ulang", "Tutup"};
+                    int choice = JOptionPane.showOptionDialog(
+                            SwingUtilities.getWindowAncestor(this),
+                            err + "\n\nTips: Jalankan start-compos-3tier.bat atau nyalakan server PHP di port 8000.",
+                            "Gagal Memuat Transaksi",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.ERROR_MESSAGE,
+                            null,
+                            options,
+                            options[0]);
+                    if (choice == 0) {
+                        SwingUtilities.invokeLater(this::reloadData);
+                    }
+                });
     }
 
     private void applyFilters() {
@@ -333,7 +368,7 @@ public class RiwayatTransaksiPanel extends JPanel {
                     (String) cmbMetode.getSelectedItem(),
                     txtDariTanggal.getText(),
                     txtSampaiTanggal.getText());
-            refreshTableAndFooter();
+            reloadData();
         } catch (IllegalArgumentException ex) {
             JOptionPane.showMessageDialog(
                     SwingUtilities.getWindowAncestor(this),
@@ -349,12 +384,12 @@ public class RiwayatTransaksiPanel extends JPanel {
         txtDariTanggal.setText("");
         txtSampaiTanggal.setText("");
         controller.resetFilter();
-        refreshTableAndFooter();
+        reloadData();
     }
 
     private void refreshTableAndFooter() {
         tableModel.setRows(controller.getCurrentPageItems());
-        lblTotalCount.setText(controller.getTotalFilteredCount() + " transaksi");
+        lblTotalCount.setText(controller.getFormattedTotalCountText());
         lblPageInfo.setText(controller.getPageInfoText());
         btnPrev.setEnabled(controller.canPrevPage());
         btnNext.setEnabled(controller.canNextPage());

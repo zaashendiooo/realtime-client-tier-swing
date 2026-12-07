@@ -1,46 +1,67 @@
 package worker.kasir;
 
 import api.kasir.TransaksiApiClient;
-import java.util.List;
+import common.api.ApiClient;
+import java.time.LocalDate;
 import java.util.function.Consumer;
 import javax.swing.SwingWorker;
-import model.kasir.Transaksi;
+import model.kasir.TransaksiPageResponse;
 
 /**
- * SwingWorker untuk mengambil daftar riwayat transaksi di background thread.
+ * SwingWorker untuk mengambil halaman riwayat transaksi (server-side pagination) di background thread.
  */
-public class LoadTransaksiWorker extends SwingWorker<List<Transaksi>, Void> {
+public class LoadTransaksiWorker extends SwingWorker<TransaksiPageResponse, Void> {
 
     private final TransaksiApiClient transaksiApiClient;
-    private final Consumer<List<Transaksi>> onSuccess;
+    private final int page;
+    private final int limit;
+    private final String noNota;
+    private final String metode;
+    private final LocalDate dari;
+    private final LocalDate sampai;
+    private final Consumer<TransaksiPageResponse> onSuccess;
     private final Consumer<String> onError;
 
     public LoadTransaksiWorker(
             TransaksiApiClient transaksiApiClient,
-            Consumer<List<Transaksi>> onSuccess,
+            int page,
+            int limit,
+            String noNota,
+            String metode,
+            LocalDate dari,
+            LocalDate sampai,
+            Consumer<TransaksiPageResponse> onSuccess,
             Consumer<String> onError) {
         this.transaksiApiClient = transaksiApiClient;
+        this.page = page;
+        this.limit = limit;
+        this.noNota = noNota;
+        this.metode = metode;
+        this.dari = dari;
+        this.sampai = sampai;
         this.onSuccess = onSuccess;
         this.onError = onError;
     }
 
     @Override
-    protected List<Transaksi> doInBackground() throws Exception {
-        return transaksiApiClient.fetchAllTransaksi();
+    protected TransaksiPageResponse doInBackground() throws Exception {
+        return transaksiApiClient.fetchTransaksiPage(page, limit, noNota, metode, dari, sampai);
     }
 
     @Override
     protected void done() {
+        if (isCancelled()) {
+            return;
+        }
         try {
-            List<Transaksi> list = get();
+            TransaksiPageResponse pageResponse = get();
             if (onSuccess != null) {
-                onSuccess.accept(list);
+                onSuccess.accept(pageResponse);
             }
         } catch (Exception ex) {
             ex.printStackTrace();
-            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             if (onError != null) {
-                onError.accept("Gagal memuat riwayat transaksi: " + cause.getMessage());
+                onError.accept(ApiClient.formatWorkerError("Gagal memuat riwayat transaksi", ex));
             }
         }
     }

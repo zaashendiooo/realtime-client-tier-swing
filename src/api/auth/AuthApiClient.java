@@ -1,7 +1,10 @@
 package api.auth;
 
+import com.google.gson.reflect.TypeToken;
 import common.api.ApiClient;
+import common.api.ApiResponse;
 import common.config.AppConfig;
+import java.lang.reflect.Type;
 import java.util.HashMap;
 import java.util.Map;
 import model.auth.Role;
@@ -18,11 +21,16 @@ public class AuthApiClient {
             payload.put("username", username);
             payload.put("password", password);
             String json = ApiClient.post("/auth/login", payload);
-            User remoteUser = ApiClient.getGson().fromJson(json, User.class);
-            if (remoteUser != null && remoteUser.getRole() != null) {
+            Type responseType = new TypeToken<ApiResponse<User>>() { }.getType();
+            ApiResponse<User> apiResp = ApiClient.getGson().fromJson(json, responseType);
+            User remoteUser = apiResp != null ? apiResp.getData() : null;
+            if (apiResp != null && apiResp.isSuccess() && remoteUser != null && remoteUser.getRole() != null) {
                 return remoteUser;
             }
-            throw new IllegalStateException("Respons login server tidak valid.");
+            String msg = (apiResp != null && apiResp.getMessage() != null && !apiResp.getMessage().isBlank())
+                    ? apiResp.getMessage()
+                    : "Respons login server tidak valid.";
+            throw new IllegalStateException(msg);
         }
 
         Thread.sleep(160);

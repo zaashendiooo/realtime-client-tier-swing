@@ -20,12 +20,6 @@ import javax.swing.border.EmptyBorder;
 import model.kasir.CartItem;
 import model.kasir.MenuItem;
 import net.miginfocom.swing.MigLayout;
-
-/**
- * Dialog modal kustomisasi menu Kopi Kenangan adaptif berdasarkan jenis menu Excel:
- * - Minuman (is_minuman = true & harga_large > 0): Pilihan Ukuran (Regular vs Large sesuai harga menu) & Suhu (Ice/Hot).
- * - Makanan / Food (is_minuman = false atau harga_large == 0): Ukuran terkunci Standard, tanpa pilihan suhu.
- */
 public class KustomisasiMenuDialog extends JDialog {
 
     private final MenuItem menuItem;
@@ -280,9 +274,6 @@ public class KustomisasiMenuDialog extends JDialog {
         return label;
     }
 
-    /**
-     * Tombol pilihan segmen untuk ukuran dan suhu penyajian.
-     */
     private static final class OptionChip extends ThemeConfig.RoundedButton {
         private final String value;
         private boolean selected;

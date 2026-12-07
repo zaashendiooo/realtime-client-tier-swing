@@ -2,15 +2,11 @@ package model.kasir;
 
 import java.util.Objects;
 
-/**
- * Model item dalam keranjang belanja kasir beserta kustomisasi varian Kopi Kenangan
- * (menggunakan harga_regular dan harga_large eksak per menu dari studi kasus Excel).
- */
 public class CartItem {
 
     private MenuItem menuItem;
-    private String ukuran;   // "Regular" | "Large" | "Standard"
-    private String suhu;     // "Ice" | "Hot" | "-"
+    private String ukuran;
+    private String suhu;
     private String catatan;
     private int qty;
 
@@ -67,9 +63,6 @@ public class CartItem {
         this.qty = Math.max(1, qty);
     }
 
-    /**
-     * Harga satuan mengikuti tabel menus: harga_large bila ukuran Large dan tersedia, selain itu harga_regular.
-     */
     public long getHargaSatuan() {
         if (menuItem == null) {
             return 0L;
@@ -84,9 +77,6 @@ public class CartItem {
         return getHargaSatuan() * qty;
     }
 
-    /**
-     * Kunci unik untuk menggabungkan item di keranjang jika opsi kustomisasi identik.
-     */
     public String getVariantKey() {
         String id = menuItem != null ? menuItem.getId() : "";
         return String.join("|",
@@ -96,9 +86,6 @@ public class CartItem {
                 Objects.toString(catatan, "").toLowerCase());
     }
 
-    /**
-     * Ringkasan kustomisasi satu baris untuk tampilan keranjang dan struk.
-     */
     public String getRingkasanKustomisasi() {
         if (menuItem != null && menuItem.isMinuman()) {
             if (suhu != null && !suhu.isBlank() && !"-".equals(suhu.trim())) {

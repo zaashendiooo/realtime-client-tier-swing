@@ -2,8 +2,11 @@ package api.kasir;
 
 import com.google.gson.reflect.TypeToken;
 import common.api.ApiClient;
+import common.api.ApiResponse;
 import common.config.AppConfig;
 import java.lang.reflect.Type;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -14,6 +17,7 @@ import java.util.List;
 import model.kasir.DetailTransaksi;
 import model.kasir.MetodePembayaran;
 import model.kasir.Transaksi;
+import model.kasir.TransaksiPageResponse;
 
 /**
  * Klien REST API untuk penyimpanan & riwayat transaksi (/transaksi)
@@ -80,14 +84,81 @@ public class TransaksiApiClient {
         return new ArrayList<>(MOCK_METODE);
     }
 
+    public TransaksiPageResponse fetchTransaksiPage(
+            int page,
+            int limit,
+            String noNota,
+            String metode,
+            LocalDate dari,
+            LocalDate sampai) throws Exception {
+        int safePage = Math.max(1, page);
+        int safeLimit = Math.max(1, limit);
+
+        if (!AppConfig.USE_MOCK_DATA) {
+            StringBuilder qs = new StringBuilder();
+            qs.append("page=").append(safePage);
+            qs.append("&limit=").append(safeLimit);
+
+            if (noNota != null && !noNota.trim().isEmpty()) {
+                qs.append("&no_nota=").append(URLEncoder.encode(noNota.trim(), StandardCharsets.UTF_8));
+            }
+            if (metode != null && !metode.trim().isEmpty() && !"Semua".equalsIgnoreCase(metode.trim())) {
+                qs.append("&metode=").append(URLEncoder.encode(metode.trim(), StandardCharsets.UTF_8));
+            }
+            if (dari != null) {
+                qs.append("&dari=").append(URLEncoder.encode(dari.toString(), StandardCharsets.UTF_8));
+            }
+            if (sampai != null) {
+                qs.append("&sampai=").append(URLEncoder.encode(sampai.toString(), StandardCharsets.UTF_8));
+            }
+
+            String json = ApiClient.get("/transaksi?" + qs);
+            Type responseType = new TypeToken<ApiResponse<TransaksiPageResponse>>() { }.getType();
+            ApiResponse<TransaksiPageResponse> apiResp = ApiClient.getGson().fromJson(json, responseType);
+            if (apiResp != null && apiResp.getData() != null) {
+                return apiResp.getData();
+            }
+            throw new IllegalStateException("Respons riwayat transaksi dari server tidak valid.");
+        }
+
+        String notaQuery = noNota != null ? noNota.trim().toLowerCase() : "";
+        String metodeQuery = metode != null ? metode.trim() : "Semua";
+
+        synchronized (MOCK_TRANSAKSI) {
+            List<Transaksi> filtered = new ArrayList<>();
+            for (Transaksi trx : MOCK_TRANSAKSI) {
+                boolean matchNota = notaQuery.isEmpty()
+                        || (trx.getNoNota() != null && trx.getNoNota().toLowerCase().contains(notaQuery));
+                boolean matchMetode = "Semua".equalsIgnoreCase(metodeQuery)
+                        || metodeQuery.isEmpty()
+                        || metodeQuery.equalsIgnoreCase(trx.getMetodePembayaran());
+
+                LocalDate trxDate = trx.getWaktu() != null ? trx.getWaktu().toLocalDate() : null;
+                boolean matchDari = dari == null || (trxDate != null && !trxDate.isBefore(dari));
+                boolean matchSampai = sampai == null || (trxDate != null && !trxDate.isAfter(sampai));
+
+                if (matchNota && matchMetode && matchDari && matchSampai) {
+                    filtered.add(trx);
+                }
+            }
+
+            long totalItems = filtered.size();
+            int totalPages = Math.max(1, (int) Math.ceil((double) totalItems / safeLimit));
+            int clampedPage = Math.min(safePage, totalPages);
+            int fromIdx = (clampedPage - 1) * safeLimit;
+            int toIdx = Math.min(fromIdx + safeLimit, filtered.size());
+            List<Transaksi> slice = fromIdx < filtered.size()
+                    ? new ArrayList<>(filtered.subList(fromIdx, toIdx))
+                    : new ArrayList<>();
+
+            return new TransaksiPageResponse(slice, totalItems, clampedPage, totalPages, safeLimit);
+        }
+    }
+
     public List<Transaksi> fetchAllTransaksi() throws Exception {
         if (!AppConfig.USE_MOCK_DATA) {
-            String json = ApiClient.get("/transaksi");
-            Type listType = new TypeToken<List<Transaksi>>() { }.getType();
-            List<Transaksi> remote = ApiClient.getGson().fromJson(json, listType);
-            if (remote != null) {
-                return remote;
-            }
+            TransaksiPageResponse page = fetchTransaksiPage(1, 100, null, null, null, null);
+            return page.getItems();
         }
 
         synchronized (MOCK_TRANSAKSI) {
@@ -98,10 +169,16 @@ public class TransaksiApiClient {
     public Transaksi saveTransaksi(Transaksi transaksi) throws Exception {
         if (!AppConfig.USE_MOCK_DATA) {
             String json = ApiClient.post("/transaksi", transaksi);
-            Transaksi saved = ApiClient.getGson().fromJson(json, Transaksi.class);
-            if (saved != null) {
+            Type responseType = new TypeToken<ApiResponse<Transaksi>>() { }.getType();
+            ApiResponse<Transaksi> apiResp = ApiClient.getGson().fromJson(json, responseType);
+            Transaksi saved = apiResp != null ? apiResp.getData() : null;
+            if (apiResp != null && apiResp.isSuccess() && saved != null) {
                 return saved;
             }
+            String msg = (apiResp != null && apiResp.getMessage() != null && !apiResp.getMessage().isBlank())
+                    ? apiResp.getMessage()
+                    : "Gagal menyimpan transaksi ke server.";
+            throw new IllegalStateException(msg);
         }
 
         Thread.sleep(100);

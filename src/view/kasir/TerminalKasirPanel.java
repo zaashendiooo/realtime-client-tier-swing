@@ -20,6 +20,7 @@ import java.awt.event.KeyEvent;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javax.swing.AbstractAction;
 import javax.swing.JButton;
@@ -65,6 +66,9 @@ public class TerminalKasirPanel extends JPanel {
     private KeranjangPanel keranjangPanel;
     private boolean cartDockedBottom = false;
     private int renderedCardCount = 0;
+    private boolean backendOffline = false;
+    private String lastOfflineError = "";
+    private BiConsumer<Boolean, String> serverStatusListener;
 
     public TerminalKasirPanel(KasirController controller, Consumer<Transaksi> onTransactionCompleted) {
         this.controller = controller;
@@ -313,16 +317,44 @@ public class TerminalKasirPanel extends JPanel {
         keranjangPanel.setPreferredSize(new Dimension(0, height));
     }
 
+    public void setServerStatusListener(BiConsumer<Boolean, String> listener) {
+        this.serverStatusListener = listener;
+    }
+
     public void loadCatalogData() {
         controller.loadMenus(
-                menus -> renderCatalogCards(),
+                menus -> {
+                    backendOffline = false;
+                    lastOfflineError = "";
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.TRUE, null);
+                    }
+                    renderCatalogCards();
+                },
                 err -> {
                     System.err.println(err);
-                    JOptionPane.showMessageDialog(
-                            SwingUtilities.getWindowAncestor(this),
-                            err,
-                            "Gagal Memuat Katalog",
-                            JOptionPane.ERROR_MESSAGE);
+                    backendOffline = true;
+                    lastOfflineError = err != null ? err : "Server PHP tidak merespons.";
+                    if (serverStatusListener != null) {
+                        serverStatusListener.accept(Boolean.FALSE, lastOfflineError);
+                    }
+                    renderCatalogCards();
+                    Window owner = SwingUtilities.getWindowAncestor(this);
+                    if (owner != null && owner.isShowing()) {
+                        Object[] options = {"Coba Hubungkan Ulang", "Tutup"};
+                        int choice = JOptionPane.showOptionDialog(
+                                owner,
+                                lastOfflineError + "\n\nTips: Jalankan start-compos-3tier.bat atau pastikan PHP berjalan di port 8000.",
+                                "Koneksi Server PHP Gagal",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.WARNING_MESSAGE,
+                                null,
+                                options,
+                                options[0]);
+                        if (choice == 0) {
+                            SwingUtilities.invokeLater(this::loadCatalogData);
+                        }
+                    }
                 });
     }
 
@@ -359,16 +391,30 @@ public class TerminalKasirPanel extends JPanel {
         if (menus.isEmpty()) {
             JPanel emptyBox = new JPanel(new MigLayout("wrap 1, insets 30, align center center", "[center]"));
             emptyBox.setOpaque(false);
-            JLabel lblEmpty = new JLabel("Menu tidak ditemukan untuk kata kunci / kategori saat ini.");
-            lblEmpty.setFont(ThemeConfig.FONT_BODY);
-            lblEmpty.setForeground(ThemeConfig.TEXT_SECONDARY);
-            JButton btnReset = ThemeConfig.createOutlineButton("Tampilkan Semua Menu", 10);
-            btnReset.addActionListener(e -> {
-                txtSearch.setText("");
-                selectCategory("Semua");
-            });
-            emptyBox.add(lblEmpty);
-            emptyBox.add(btnReset, "gapy 10");
+            if (backendOffline) {
+                JLabel lblOffline = new JLabel("Server PHP Offline — Katalog menu belum dapat dimuat");
+                lblOffline.setFont(ThemeConfig.FONT_SECTION);
+                lblOffline.setForeground(ThemeConfig.DANGER);
+                JLabel lblDetail = new JLabel("<html><center>" + escapeHtml(lastOfflineError) + "</center></html>");
+                lblDetail.setFont(ThemeConfig.FONT_META);
+                lblDetail.setForeground(ThemeConfig.TEXT_SECONDARY);
+                JButton btnRetry = ThemeConfig.createPrimaryCobaltButton("Coba Hubungkan Ulang", 10);
+                btnRetry.addActionListener(e -> loadCatalogData());
+                emptyBox.add(lblOffline);
+                emptyBox.add(lblDetail, "gapy 6");
+                emptyBox.add(btnRetry, "gapy 12");
+            } else {
+                JLabel lblEmpty = new JLabel("Menu tidak ditemukan untuk kata kunci / kategori saat ini.");
+                lblEmpty.setFont(ThemeConfig.FONT_BODY);
+                lblEmpty.setForeground(ThemeConfig.TEXT_SECONDARY);
+                JButton btnReset = ThemeConfig.createOutlineButton("Tampilkan Semua Menu", 10);
+                btnReset.addActionListener(e -> {
+                    txtSearch.setText("");
+                    selectCategory("Semua");
+                });
+                emptyBox.add(lblEmpty);
+                emptyBox.add(btnReset, "gapy 10");
+            }
             cardsGridPanel.add(emptyBox);
         } else {
             for (MenuItem item : menus) {
@@ -402,6 +448,13 @@ public class TerminalKasirPanel extends JPanel {
 
     public JScrollPane getCatalogScrollPane() {
         return catalogScrollPane;
+    }
+
+    private String escapeHtml(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private void openCustomizationModal(MenuItem menu) {

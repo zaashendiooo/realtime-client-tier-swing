@@ -2,6 +2,8 @@ package controller.kasir;
 
 import api.kasir.TransaksiApiClient;
 import common.config.AppConfig;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -9,26 +11,37 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import model.kasir.Transaksi;
+import model.kasir.TransaksiPageResponse;
 import worker.kasir.LoadTransaksiWorker;
 
 /**
- * Controller Riwayat Transaksi: memuat riwayat via SwingWorker, memfilter berdasarkan
- * nomor nota, metode pembayaran, rentang tanggal (dd/MM/yyyy), dan pagination.
+ * Controller Riwayat Transaksi: memuat riwayat terpaginasi via SwingWorker (mendukung 500.000+ baris),
+ * memfilter berdasarkan nomor nota, metode pembayaran, dan rentang tanggal (dd/MM/yyyy).
  */
 public class TransaksiController {
 
-    public static final int PAGE_SIZE = 8;
+    public static final int PAGE_SIZE = 15;
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DecimalFormatSymbols ID_SYMBOLS;
+
+    static {
+        ID_SYMBOLS = new DecimalFormatSymbols();
+        ID_SYMBOLS.setGroupingSeparator('.');
+        ID_SYMBOLS.setDecimalSeparator(',');
+    }
 
     private final TransaksiApiClient transaksiApiClient;
-    private final List<Transaksi> allTransaksi = new ArrayList<>();
-    private final List<Transaksi> filteredTransaksi = new ArrayList<>();
+    private final List<Transaksi> currentPageItems = new ArrayList<>();
 
     private String filterNoNota = "";
     private String filterMetode = "Semua";
     private LocalDate filterDariTanggal = null;
     private LocalDate filterSampaiTanggal = null;
+
     private int currentPage = 1;
+    private int totalPages = 1;
+    private long totalFilteredCount = 0L;
+    private LoadTransaksiWorker activeWorker;
 
     public TransaksiController() {
         this.transaksiApiClient = new TransaksiApiClient();
@@ -42,27 +55,54 @@ public class TransaksiController {
     }
 
     public void loadTransaksi(Runnable onLoaded, Consumer<String> onError) {
+        if (activeWorker != null && !activeWorker.isDone()) {
+            activeWorker.cancel(true);
+        }
+
         LoadTransaksiWorker worker = new LoadTransaksiWorker(
                 transaksiApiClient,
-                list -> {
-                    allTransaksi.clear();
-                    if (list != null) {
-                        allTransaksi.addAll(list);
-                    }
-                    recomputeFiltered();
+                currentPage,
+                PAGE_SIZE,
+                filterNoNota,
+                filterMetode,
+                filterDariTanggal,
+                filterSampaiTanggal,
+                pageResponse -> {
+                    applyPageResponse(pageResponse);
                     if (onLoaded != null) {
                         onLoaded.run();
                     }
                 },
                 onError);
+        this.activeWorker = worker;
         worker.execute();
     }
 
     public void loadTransaksiSync() throws Exception {
-        List<Transaksi> list = transaksiApiClient.fetchAllTransaksi();
-        allTransaksi.clear();
-        allTransaksi.addAll(list);
-        recomputeFiltered();
+        TransaksiPageResponse pageResponse = transaksiApiClient.fetchTransaksiPage(
+                currentPage,
+                PAGE_SIZE,
+                filterNoNota,
+                filterMetode,
+                filterDariTanggal,
+                filterSampaiTanggal);
+        applyPageResponse(pageResponse);
+    }
+
+    private void applyPageResponse(TransaksiPageResponse pageResponse) {
+        currentPageItems.clear();
+        if (pageResponse == null) {
+            this.totalFilteredCount = 0L;
+            this.totalPages = 1;
+            this.currentPage = 1;
+            return;
+        }
+        if (pageResponse.getItems() != null) {
+            currentPageItems.addAll(pageResponse.getItems());
+        }
+        this.totalFilteredCount = Math.max(0L, pageResponse.getTotalItems());
+        this.totalPages = Math.max(1, pageResponse.getTotalPages());
+        this.currentPage = Math.max(1, Math.min(pageResponse.getCurrentPage(), this.totalPages));
     }
 
     /**
@@ -83,12 +123,19 @@ public class TransaksiController {
         if (cleanedNota.startsWith("#")) {
             cleanedNota = cleanedNota.substring(1).trim();
         }
-        this.filterNoNota = cleanedNota.toLowerCase();
+        this.filterNoNota = cleanedNota;
         this.filterMetode = metode != null ? metode : "Semua";
         this.filterDariTanggal = dari;
         this.filterSampaiTanggal = sampai;
         this.currentPage = 1;
-        recomputeFiltered();
+
+        if (AppConfig.USE_MOCK_DATA) {
+            try {
+                loadTransaksiSync();
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            }
+        }
     }
 
     public void resetFilter() {
@@ -97,7 +144,14 @@ public class TransaksiController {
         this.filterDariTanggal = null;
         this.filterSampaiTanggal = null;
         this.currentPage = 1;
-        recomputeFiltered();
+
+        if (AppConfig.USE_MOCK_DATA) {
+            try {
+                loadTransaksiSync();
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            }
+        }
     }
 
     private LocalDate parseDateOrNull(String raw, String fieldLabel) {
@@ -111,44 +165,16 @@ public class TransaksiController {
         }
     }
 
-    private void recomputeFiltered() {
-        filteredTransaksi.clear();
-        for (Transaksi trx : allTransaksi) {
-            boolean matchNota = filterNoNota.isEmpty()
-                    || (trx.getNoNota() != null && trx.getNoNota().toLowerCase().contains(filterNoNota));
-            boolean matchMetode = "Semua".equalsIgnoreCase(filterMetode)
-                    || filterMetode.equalsIgnoreCase(trx.getMetodePembayaran());
-
-            LocalDate trxDate = trx.getWaktu() != null ? trx.getWaktu().toLocalDate() : null;
-            boolean matchDari = filterDariTanggal == null
-                    || (trxDate != null && !trxDate.isBefore(filterDariTanggal));
-            boolean matchSampai = filterSampaiTanggal == null
-                    || (trxDate != null && !trxDate.isAfter(filterSampaiTanggal));
-
-            if (matchNota && matchMetode && matchDari && matchSampai) {
-                filteredTransaksi.add(trx);
-            }
-        }
-        int totalPages = getTotalPages();
-        if (currentPage > totalPages) {
-            currentPage = totalPages;
-        }
-        if (currentPage < 1) {
-            currentPage = 1;
-        }
-    }
-
     public List<Transaksi> getCurrentPageItems() {
-        if (filteredTransaksi.isEmpty()) {
-            return new ArrayList<>();
-        }
-        int fromIdx = (currentPage - 1) * PAGE_SIZE;
-        int toIdx = Math.min(fromIdx + PAGE_SIZE, filteredTransaksi.size());
-        return new ArrayList<>(filteredTransaksi.subList(fromIdx, toIdx));
+        return new ArrayList<>(currentPageItems);
     }
 
-    public int getTotalFilteredCount() {
-        return filteredTransaksi.size();
+    public long getTotalFilteredCount() {
+        return totalFilteredCount;
+    }
+
+    public String getFormattedTotalCountText() {
+        return formatRibuan(totalFilteredCount) + " transaksi";
     }
 
     public int getCurrentPage() {
@@ -156,11 +182,11 @@ public class TransaksiController {
     }
 
     public int getTotalPages() {
-        return Math.max(1, (int) Math.ceil((double) filteredTransaksi.size() / PAGE_SIZE));
+        return Math.max(1, totalPages);
     }
 
     public String getPageInfoText() {
-        return currentPage + " / " + getTotalPages();
+        return formatRibuan(currentPage) + " / " + formatRibuan(getTotalPages());
     }
 
     public boolean canPrevPage() {
@@ -174,12 +200,31 @@ public class TransaksiController {
     public void prevPage() {
         if (canPrevPage()) {
             currentPage--;
+            if (AppConfig.USE_MOCK_DATA) {
+                try {
+                    loadTransaksiSync();
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                }
+            }
         }
     }
 
     public void nextPage() {
         if (canNextPage()) {
             currentPage++;
+            if (AppConfig.USE_MOCK_DATA) {
+                try {
+                    loadTransaksiSync();
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                }
+            }
         }
+    }
+
+    private static String formatRibuan(long value) {
+        DecimalFormat formatter = new DecimalFormat("#,###", ID_SYMBOLS);
+        return formatter.format(value);
     }
 }

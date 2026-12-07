@@ -117,6 +117,7 @@ public class MainFrame extends JFrame {
     private KelolaPenggunaPanel kelolaPenggunaPanel;
 
     private final Consumer<Boolean> wsStatusListener = connected -> SwingUtilities.invokeLater(this::updateSyncIndicator);
+    private Boolean phpBackendOnline = null;
 
     public MainFrame() {
         setTitle("ComPOS - Kopi Kenangan (3-Tier POS)");
@@ -274,8 +275,20 @@ public class MainFrame extends JFrame {
         JPanel topRight = new JPanel(new MigLayout("insets 0, gapx 12, aligny center", "[][][][]", "[56!, center]"));
         topRight.setOpaque(false);
 
-        lblSyncStatus = new JLabel("● Tersinkron");
+        lblSyncStatus = new JLabel("● Menghubungkan...");
         lblSyncStatus.setFont(ThemeConfig.FONT_META_BOLD);
+        lblSyncStatus.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (!AppConfig.USE_MOCK_DATA) {
+                    if (CARD_TRANSAKSI.equals(activeCardKey)) {
+                        riwayatTransaksiPanel.reloadData();
+                    } else {
+                        terminalKasirPanel.loadCatalogData();
+                    }
+                }
+            }
+        });
 
         String formattedDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", LOCALE_ID));
         lblDate = new JLabel(capitalizeFirst(formattedDate));
@@ -317,7 +330,12 @@ public class MainFrame extends JFrame {
         mainContentPanel.setBackground(ThemeConfig.BG_CANVAS);
 
         riwayatTransaksiPanel = new RiwayatTransaksiPanel(transaksiController);
+        riwayatTransaksiPanel.setServerStatusListener(online -> setPhpBackendOnline(online, null));
         terminalKasirPanel = new TerminalKasirPanel(kasirController, trx -> riwayatTransaksiPanel.reloadData());
+        terminalKasirPanel.setServerStatusListener(this::setPhpBackendOnline);
+        if (!AppConfig.USE_MOCK_DATA && terminalKasirPanel.getRenderedCardCount() > 0) {
+            phpBackendOnline = Boolean.TRUE;
+        }
         antreanBaristaPanel = new AntreanBaristaPanel();
         ketersediaanStokPanel = new KetersediaanStokPanel();
         dashboardManagerPanel = new DashboardManagerPanel();
@@ -482,15 +500,35 @@ public class MainFrame extends JFrame {
         revalidate();
     }
 
+    private void setPhpBackendOnline(Boolean online, String errorDetail) {
+        this.phpBackendOnline = online;
+        updateSyncIndicator();
+    }
+
     private void updateSyncIndicator() {
-        boolean wsConnected = WebSocketClientHandler.getInstance().isConnected();
-        lblSyncStatus.setText("● Tersinkron");
-        if (wsConnected) {
+        if (AppConfig.USE_MOCK_DATA) {
+            lblSyncStatus.setText("● Tersinkron (Mock)");
+            lblSyncStatus.setForeground(ThemeConfig.WARNING);
+            lblSyncStatus.setCursor(Cursor.getDefaultCursor());
+            lblSyncStatus.setToolTipText("Mode fallback data lokal/mock aktif");
+            return;
+        }
+
+        if (Boolean.TRUE.equals(phpBackendOnline)) {
+            lblSyncStatus.setText("● Tersinkron (3-Tier Live)");
             lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
-            lblSyncStatus.setToolTipText("Terhubung ke Realtime WebSocket Server (" + AppConfig.WS_SERVER_URL + ")");
+            lblSyncStatus.setCursor(Cursor.getDefaultCursor());
+            lblSyncStatus.setToolTipText("Terhubung ke PHP Application-Tier (" + AppConfig.API_BASE_URL + ")");
+        } else if (Boolean.FALSE.equals(phpBackendOnline)) {
+            lblSyncStatus.setText("● Server PHP Offline");
+            lblSyncStatus.setForeground(ThemeConfig.DANGER);
+            lblSyncStatus.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            lblSyncStatus.setToolTipText("Klik untuk mencoba hubungkan ulang ke " + AppConfig.API_BASE_URL);
         } else {
-            lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
-            lblSyncStatus.setToolTipText("Mode data lokal aktif (" + (AppConfig.USE_MOCK_DATA ? "Mock Seed" : "Offline") + ")");
+            lblSyncStatus.setText("● Menghubungkan...");
+            lblSyncStatus.setForeground(ThemeConfig.WARNING);
+            lblSyncStatus.setCursor(Cursor.getDefaultCursor());
+            lblSyncStatus.setToolTipText("Menghubungkan ke " + AppConfig.API_BASE_URL);
         }
     }
 
@@ -561,6 +599,10 @@ public class MainFrame extends JFrame {
 
     public String getRoleBadgeText() {
         return roleBadge.getRoleText();
+    }
+
+    public String getSyncStatusText() {
+        return lblSyncStatus.getText();
     }
 
     /**

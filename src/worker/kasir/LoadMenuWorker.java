@@ -1,6 +1,7 @@
 package worker.kasir;
 
 import api.kasir.MenuApiClient;
+import common.api.ApiClient;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.SwingWorker;
@@ -38,9 +39,8 @@ public class LoadMenuWorker extends SwingWorker<List<MenuItem>, Void> {
             }
         } catch (Exception ex) {
             ex.printStackTrace();
-            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             if (onError != null) {
-                onError.accept("Gagal memuat menu: " + cause.getMessage());
+                onError.accept(ApiClient.formatWorkerError("Gagal memuat menu", ex));
             }
         }
     }

@@ -30,6 +30,7 @@ public class KasirController {
 
     private String activeCategory = "Semua";
     private String searchKeyword = "";
+    private Consumer<List<MenuItem>> lastMenuLoadCallback;
 
     public KasirController() {
         this.menuApiClient = new MenuApiClient();
@@ -44,6 +45,9 @@ public class KasirController {
     }
 
     public void loadMenus(Consumer<List<MenuItem>> onSuccess, Consumer<String> onError) {
+        if (onSuccess != null) {
+            this.lastMenuLoadCallback = onSuccess;
+        }
         LoadMenuWorker worker = new LoadMenuWorker(
                 menuApiClient,
                 menus -> {
@@ -107,10 +111,6 @@ public class KasirController {
         return total;
     }
 
-    /**
-     * Menghitung sisa stok yang masih dapat ditambahkan ke keranjang dengan
-     * memperhitungkan item menu yang sama (varian berbeda) yang sudah berada di keranjang.
-     */
     public int getRemainingAvailableStock(MenuItem menu) {
         if (menu == null) {
             return 0;
@@ -203,9 +203,6 @@ public class KasirController {
         return TransaksiApiClient.peekNextNoNota();
     }
 
-    /**
-     * Memvalidasi pembayaran dan memproses transaksi secara asynchronous via SaveTransaksiWorker.
-     */
     public void checkout(
             String metodePembayaran,
             long uangDiterima,
@@ -252,14 +249,16 @@ public class KasirController {
                     if (onSuccess != null) {
                         onSuccess.accept(saved);
                     }
+                    if (!AppConfig.USE_MOCK_DATA) {
+                        loadMenus(
+                                lastMenuLoadCallback,
+                                err -> System.err.println("Gagal menyinkronkan stok menu: " + err));
+                    }
                 },
                 onError);
         worker.execute();
     }
 
-    /**
-     * Versi sinkron untuk kebutuhan pengujian otomatis (smoke test).
-     */
     public Transaksi checkoutSyncForTest(String metodePembayaran, long uangDiterima) throws Exception {
         if (cartItems.isEmpty()) {
             throw new IllegalStateException("Keranjang kosong");
@@ -302,7 +301,7 @@ public class KasirController {
                     ci.getSubtotal()));
         }
         String kasirName = UserSession.getCurrentUser().getNama();
-        return new Transaksi(
+        Transaksi trx = new Transaksi(
                 TransaksiApiClient.generateNextNoNota(),
                 LocalDateTime.now(),
                 kasirName,
@@ -314,6 +313,8 @@ public class KasirController {
                 changeAmount,
                 "Diproses",
                 details);
+        trx.setUsernameKasir(UserSession.getCurrentUser().getUsername());
+        return trx;
     }
 
     private void applyLocalStockDeduction(List<CartItem> snapshot) {

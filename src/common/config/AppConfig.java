@@ -28,7 +28,7 @@ public final class AppConfig {
     /**
      * Mode fallback data lokal/mock selama backend PHP & WebSocket belum dijalankan.
      */
-    public static boolean USE_MOCK_DATA = true;
+    public static boolean USE_MOCK_DATA = false;
 
     /**
      * Jika true, MainFrame menampilkan seluruh 8 menu sidebar (Kasir, Barista, Manager)
