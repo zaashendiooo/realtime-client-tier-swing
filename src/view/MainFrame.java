@@ -452,6 +452,20 @@ public class MainFrame extends JFrame {
             terminalKasirPanel.renderCatalogCards();
         }
 
+        if (CARD_TRANSAKSI.equals(cardKey)) {
+            riwayatTransaksiPanel.reloadData();
+        } else if (CARD_TERMINAL_KASIR.equals(cardKey)) {
+            terminalKasirPanel.renderCatalogCards();
+        } else if (CARD_DASHBOARD.equals(cardKey)) {
+            dashboardManagerPanel.reloadData();
+        } else if (CARD_PRODUK_MENU.equals(cardKey)) {
+            masterMenuPanel.reloadData();
+        } else if (CARD_LAPORAN.equals(cardKey)) {
+            laporanPenjualanPanel.reloadReport();
+        } else if (CARD_PENGGUNA.equals(cardKey)) {
+            kelolaPenggunaPanel.reloadData();
+        }
+
         mainContentPanel.revalidate();
         mainContentPanel.repaint();
     }

@@ -6,6 +6,13 @@
             "name": "ComPosApp",
             "request": "launch",
             "mainClass": "ComPosApp",
+            "projectName": "realtime-client-tier-swing_a0ecabb6"
+        },
+        {
+            "type": "java",
+            "name": "ComPosApp",
+            "request": "launch",
+            "mainClass": "ComPosApp",
             "projectName": "realtime-client-tier_d4754dec"
         },
         {
