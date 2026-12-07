@@ -35,5 +35,5 @@ public final class AppConfig {
      * untuk kebutuhan preview Frame Utama satu kelompok.
      * Jika false, MainFrame memfilter menu sidebar secara ketat sesuai Role user yang login.
      */
-    public static boolean SHOW_ALL_SIDEBAR_PREVIEW = true;
+    public static boolean SHOW_ALL_SIDEBAR_PREVIEW = false;
 }

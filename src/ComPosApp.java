@@ -13,6 +13,7 @@ import java.awt.Component;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -31,15 +32,20 @@ import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 import view.MainFrame;
 import view.auth.LoginFrame;
+import view.kasir.KustomisasiMenuDialog;
 import view.kasir.MenuCardPanel;
+import view.kasir.RiwayatTransaksiPanel;
+import view.kasir.StrukDialog;
 import view.kasir.TerminalKasirPanel;
 
 /**
  * Entry point utama Client-Tier Desktop ComPOS (Composed Point of Sale) — Kopi Kenangan.
  *
- * <p>Argumen opsional:
- * - {@code --login}      : Membuka LoginFrame terlebih dahulu sebelum MainFrame.
+ * <p>Secara default membuka {@link LoginFrame}. Argumen opsional:
+ * - {@code --login}      : Membuka LoginFrame terlebih dahulu (perilaku default).
+ * - {@code --direct}     : Membuka MainFrame langsung untuk pintasan pengujian.
  * - {@code --smoke-test} : Menjalankan verifikasi end-to-end (live PHP+MySQL atau mock) & anti-clipping UI.
+ * - {@code --ws-test}    : Menjalankan verifikasi E2E Realtime WebSocket 3-Tier.
  */
 public final class ComPosApp {
 
@@ -49,13 +55,13 @@ public final class ComPosApp {
     public static void main(String[] args) throws Exception {
         ThemeConfig.setupLookAndFeel();
 
-        boolean startWithLogin = false;
+        boolean startDirect = false;
         boolean smokeTest = false;
         boolean wsTest = false;
         if (args != null) {
             for (String arg : args) {
-                if ("--login".equalsIgnoreCase(arg)) {
-                    startWithLogin = true;
+                if ("--direct".equalsIgnoreCase(arg)) {
+                    startDirect = true;
                 } else if ("--smoke-test".equalsIgnoreCase(arg)) {
                     smokeTest = true;
                 } else if ("--ws-test".equalsIgnoreCase(arg)) {
@@ -73,14 +79,13 @@ public final class ComPosApp {
             return;
         }
 
-        final boolean openLogin = startWithLogin;
+        final boolean openDirect = startDirect;
         SwingUtilities.invokeLater(() -> {
-            if (openLogin) {
-                new LoginFrame().setVisible(true);
-            } else {
-                // Pastikan sesi default aktif (Neza Shendio Nugraha [KASIR])
+            if (openDirect) {
                 UserSession.getCurrentUser();
                 new MainFrame().setVisible(true);
+            } else {
+                new LoginFrame().setVisible(true);
             }
         });
     }
@@ -275,16 +280,14 @@ public final class ComPosApp {
                 Thread.sleep(100);
             }
 
+            verifyUiEndToEnd(frameRef.get(), menus.get(0), page.getItems().get(0), uiSummary);
+
             SwingUtilities.invokeAndWait(() -> {
                 MainFrame mf = frameRef.get();
-                mf.validate();
-                verifyMainFrameGeometry(mf, uiSummary);
                 if (!mf.getSyncStatusText().contains("3-Tier Live")) {
                     throw new AssertionError("Expected 3-Tier Live indicator, got: " + mf.getSyncStatusText());
                 }
                 mf.dispose();
-                LoginFrame lf = new LoginFrame();
-                lf.dispose();
             });
         } else {
             uiSummary.append(", ui=HEADLESS_SKIPPED");
@@ -364,6 +367,7 @@ public final class ComPosApp {
 
         final StringBuilder uiSummary = new StringBuilder();
         if (!GraphicsEnvironment.isHeadless()) {
+            final AtomicReference<MainFrame> frameRef = new AtomicReference<>();
             SwingUtilities.invokeAndWait(() -> {
                 MainFrame mf = new MainFrame();
                 mf.setVisible(true);
@@ -371,11 +375,10 @@ public final class ComPosApp {
                     mf.setSize(1280, 720);
                 }
                 mf.validate();
-                verifyMainFrameGeometry(mf, uiSummary);
-                mf.dispose();
-                LoginFrame lf = new LoginFrame();
-                lf.dispose();
+                frameRef.set(mf);
             });
+            verifyUiEndToEnd(frameRef.get(), menus.get(0), trxTunai, uiSummary);
+            SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
         } else {
             uiSummary.append(", ui=HEADLESS_SKIPPED");
         }
@@ -386,7 +389,136 @@ public final class ComPosApp {
                 + uiSummary);
     }
 
+    private static void verifyUiEndToEnd(
+            MainFrame mf,
+            MenuItem sampleMenu,
+            Transaksi sampleTrx,
+            StringBuilder uiSummary) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            mf.validate();
+            verifyMainFrameGeometry(mf, uiSummary);
+
+            // Verifikasi dialog KustomisasiMenuDialog tanpa badge stok terpotong
+            KustomisasiMenuDialog kustomDlg = new KustomisasiMenuDialog(mf, sampleMenu, 49, null);
+            kustomDlg.validate();
+            int stockRight = kustomDlg.getStockBadge().getX() + kustomDlg.getStockBadge().getWidth();
+            if (stockRight > kustomDlg.getHeaderPanel().getWidth()) {
+                kustomDlg.dispose();
+                throw new AssertionError("Stock badge clipped in KustomisasiMenuDialog: "
+                        + stockRight + " > " + kustomDlg.getHeaderPanel().getWidth());
+            }
+            kustomDlg.dispose();
+
+            // Verifikasi StrukDialog 42 karakter, non-focusable, non-editable, padding simetris
+            StrukDialog strukDlg = new StrukDialog(mf, sampleTrx);
+            strukDlg.validate();
+            if (strukDlg.getTxtReceipt().isEditable() || strukDlg.getTxtReceipt().isFocusable()) {
+                strukDlg.dispose();
+                throw new AssertionError("StrukDialog txtReceipt must be non-editable and non-focusable");
+            }
+            if (!strukDlg.getTxtReceipt().getText().contains("==========================================")) {
+                strukDlg.dispose();
+                throw new AssertionError("Expected 42-char divider in StrukDialog");
+            }
+            Point receiptLoc = SwingUtilities.convertPoint(
+                    strukDlg.getTxtReceipt().getParent(),
+                    strukDlg.getTxtReceipt().getLocation(),
+                    strukDlg.getPaperCard());
+            int leftMargin = receiptLoc.x;
+            int rightMargin = strukDlg.getPaperCard().getWidth()
+                    - (receiptLoc.x + strukDlg.getTxtReceipt().getWidth());
+            if (Math.abs(leftMargin - rightMargin) > 4 || leftMargin < 16) {
+                strukDlg.dispose();
+                throw new AssertionError("Asymmetric receipt margins in StrukDialog: left="
+                        + leftMargin + ", right=" + rightMargin);
+            }
+            strukDlg.dispose();
+
+            // Verifikasi LoginFrame bersih tanpa nilai default
+            LoginFrame lf = new LoginFrame();
+            if (!lf.getUsernameText().isEmpty() || !lf.getPasswordText().isEmpty()) {
+                lf.dispose();
+                throw new AssertionError("Expected empty username and password on LoginFrame");
+            }
+            lf.dispose();
+
+            // Verifikasi navigasi ke Transaksi & mulai loading state
+            mf.navigateTo(MainFrame.CARD_TRANSAKSI);
+            if (!MainFrame.CARD_TRANSAKSI.equals(mf.getActiveCardKey())) {
+                throw new AssertionError("Kasir failed navigating to TRANSAKSI");
+            }
+        });
+
+        // Tunggu RiwayatTransaksiPanel selesai memuat & menampilkan status "● Ready"
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            final boolean[] ready = {false};
+            SwingUtilities.invokeAndWait(() -> {
+                RiwayatTransaksiPanel rtp = mf.getRiwayatTransaksiPanel();
+                if (!rtp.isLoadingState() && rtp.getStatusAndTotalText().contains("Ready")) {
+                    ready[0] = true;
+                }
+            });
+            if (ready[0]) {
+                break;
+            }
+            Thread.sleep(60);
+        }
+
+        SwingUtilities.invokeAndWait(() -> {
+            RiwayatTransaksiPanel rtp = mf.getRiwayatTransaksiPanel();
+            if (rtp.isLoadingState() || rtp.isProgressBarVisible()
+                    || !rtp.getStatusAndTotalText().contains("Ready")
+                    || !rtp.getStatusAndTotalText().contains("transaksi")) {
+                throw new AssertionError("Expected Ready indicator with count, got: " + rtp.getStatusAndTotalText());
+            }
+
+            mf.navigateTo(MainFrame.CARD_TERMINAL_KASIR);
+            if (!MainFrame.CARD_TERMINAL_KASIR.equals(mf.getActiveCardKey())) {
+                throw new AssertionError("Kasir failed returning to KASIR");
+            }
+
+            // Verifikasi strict RBAC untuk BARISTA & MANAGER
+            try {
+                UserSession.switchPreviewRole(Role.BARISTA);
+                MainFrame mfBarista = new MainFrame();
+                mfBarista.setSize(1280, 720);
+                mfBarista.validate();
+                if (!MainFrame.CARD_ANTREAN_BARISTA.equals(mfBarista.getActiveCardKey())
+                        || !Arrays.asList(MainFrame.CARD_ANTREAN_BARISTA, MainFrame.CARD_KETERSEDIAAN_STOK)
+                                .equals(mfBarista.getVisibleNavKeys())) {
+                    mfBarista.dispose();
+                    throw new AssertionError("Barista RBAC mismatch: active=" + mfBarista.getActiveCardKey()
+                            + ", nav=" + mfBarista.getVisibleNavKeys());
+                }
+                mfBarista.dispose();
+
+                UserSession.switchPreviewRole(Role.MANAGER);
+                MainFrame mfManager = new MainFrame();
+                mfManager.setSize(1280, 720);
+                mfManager.validate();
+                if (!MainFrame.CARD_DASHBOARD.equals(mfManager.getActiveCardKey())
+                        || !Arrays.asList(
+                                        MainFrame.CARD_DASHBOARD,
+                                        MainFrame.CARD_PRODUK_MENU,
+                                        MainFrame.CARD_LAPORAN,
+                                        MainFrame.CARD_PENGGUNA)
+                                .equals(mfManager.getVisibleNavKeys())) {
+                    mfManager.dispose();
+                    throw new AssertionError("Manager RBAC mismatch: active=" + mfManager.getActiveCardKey()
+                            + ", nav=" + mfManager.getVisibleNavKeys());
+                }
+                mfManager.dispose();
+            } finally {
+                UserSession.switchPreviewRole(Role.KASIR);
+            }
+        });
+    }
+
     private static void verifyMainFrameGeometry(MainFrame mf, StringBuilder uiSummary) {
+        if (MainFrame.SHOW_ALL_SIDEBAR_PREVIEW || AppConfig.SHOW_ALL_SIDEBAR_PREVIEW) {
+            throw new AssertionError("Expected strict RBAC (SHOW_ALL_SIDEBAR_PREVIEW = false)");
+        }
         if (mf.getProfileChip().getHeight() != 38) {
             throw new AssertionError("Expected ProfileChip height 38, got " + mf.getProfileChip().getHeight());
         }
@@ -398,6 +530,27 @@ public final class ComPosApp {
         }
         if (!"KASIR".equals(mf.getRoleBadgeText())) {
             throw new AssertionError("Expected role badge KASIR, got " + mf.getRoleBadgeText());
+        }
+
+        // Pastikan tombol footer sidebar tidak terpotong ke kanan
+        Point switchLoc = SwingUtilities.convertPoint(
+                mf.getBtnSwitchAccount().getParent(),
+                mf.getBtnSwitchAccount().getLocation(),
+                mf.getSidebarContainer());
+        int switchRight = switchLoc.x + mf.getBtnSwitchAccount().getWidth();
+        if (switchRight > mf.getSidebarContainer().getWidth() - 6) {
+            throw new AssertionError("Sidebar footer button clipped: "
+                    + switchRight + " vs " + mf.getSidebarContainer().getWidth());
+        }
+
+        // Pastikan sidebar Kasir hanya menampilkan menu Kasir
+        if (!Arrays.asList(MainFrame.CARD_TERMINAL_KASIR, MainFrame.CARD_TRANSAKSI)
+                .equals(mf.getVisibleNavKeys())) {
+            throw new AssertionError("Expected strict KASIR nav items, got " + mf.getVisibleNavKeys());
+        }
+        mf.navigateTo(MainFrame.CARD_DASHBOARD);
+        if (!MainFrame.CARD_TERMINAL_KASIR.equals(mf.getActiveCardKey())) {
+            throw new AssertionError("Strict RBAC failed: KASIR navigated to DASHBOARD");
         }
 
         TerminalKasirPanel tkp = mf.getTerminalKasirPanel();
@@ -448,23 +601,6 @@ public final class ComPosApp {
         uiSummary.append(", ui=LIVE(chipH=").append(mf.getProfileChip().getHeight())
                 .append(", status=").append(mf.getSyncStatusText())
                 .append(", viewportW=").append(viewportW)
-                .append(", row1Cols=3, cardsVerified=12)");
-
-        String[] allCards = {
-                MainFrame.CARD_TRANSAKSI,
-                MainFrame.CARD_ANTREAN_BARISTA,
-                MainFrame.CARD_KETERSEDIAAN_STOK,
-                MainFrame.CARD_DASHBOARD,
-                MainFrame.CARD_PRODUK_MENU,
-                MainFrame.CARD_LAPORAN,
-                MainFrame.CARD_PENGGUNA,
-                MainFrame.CARD_TERMINAL_KASIR
-        };
-        for (String card : allCards) {
-            mf.navigateTo(card);
-            if (!card.equals(mf.getActiveCardKey())) {
-                throw new AssertionError("Navigation failed for card: " + card);
-            }
-        }
+                .append(", row1Cols=3, cardsVerified=12, strictRBAC=OK)");
     }
 }

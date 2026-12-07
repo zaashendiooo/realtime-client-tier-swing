@@ -12,9 +12,9 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -29,7 +29,9 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -37,12 +39,9 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JMenuItem;
 import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -95,6 +94,7 @@ public class MainFrame extends JFrame {
     private boolean compactSidebar = false;
 
     private final Map<String, NavItem> navItems = new LinkedHashMap<>();
+    private final Map<String, Component> navStruts = new LinkedHashMap<>();
     private final Map<Role, JLabel> sectionHeaders = new LinkedHashMap<>();
     private String activeCardKey = CARD_TERMINAL_KASIR;
 
@@ -135,8 +135,9 @@ public class MainFrame extends JFrame {
         setLocationRelativeTo(null);
 
         initShellLayout();
-        applyRolePermissions(UserSession.getCurrentUser().getRole());
-        navigateTo(CARD_TERMINAL_KASIR);
+        Role activeRole = UserSession.getCurrentUser().getRole();
+        applyRolePermissions(activeRole);
+        navigateTo(getDefaultCardForRole(activeRole));
         bindResponsiveResize();
 
         WebSocketClientHandler.getInstance().addStatusListener(wsStatusListener);
@@ -222,22 +223,23 @@ public class MainFrame extends JFrame {
         navScroll.getViewport().setBackground(ThemeConfig.SURFACE);
         sidebarContainer.add(navScroll, BorderLayout.CENTER);
 
-        // 3. Footer Sidebar (Bawah — selalu terlihat utuh)
-        JPanel footer = new JPanel(new MigLayout("wrap 1, insets 10 12 12 12, gapy 6, fillx", "[grow, fill]"));
+        // 3. Footer Sidebar (Bawah — lebar terkunci agar tombol & teks outlet tidak terpotong)
+        JPanel footer = new JPanel(new MigLayout("wrap 1, insets 10 12 12 12, gapy 6, fillx", "[0:0, grow, fill]"));
         footer.setBackground(ThemeConfig.SURFACE);
         footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeConfig.BORDER_SOFT));
 
-        lblOutletInfo = new JLabel(AppConfig.OUTLET_INFO);
+        lblOutletInfo = new JLabel(formatOutletHtml(168));
         lblOutletInfo.setFont(ThemeConfig.FONT_META);
         lblOutletInfo.setForeground(ThemeConfig.TEXT_SECONDARY);
 
         btnSwitchAccount = ThemeConfig.createOutlineButton("Ganti Akun / Login", 10);
         btnSwitchAccount.setFont(ThemeConfig.FONT_META_BOLD);
-        btnSwitchAccount.setPreferredSize(new Dimension(180, 34));
+        btnSwitchAccount.setMinimumSize(new Dimension(0, 36));
+        btnSwitchAccount.setPreferredSize(new Dimension(0, 36));
         btnSwitchAccount.addActionListener(e -> openLoginFrame());
 
-        footer.add(lblOutletInfo);
-        footer.add(btnSwitchAccount, "height 34!");
+        footer.add(lblOutletInfo, "growx");
+        footer.add(btnSwitchAccount, "growx, height 36!");
         sidebarContainer.add(footer, BorderLayout.SOUTH);
     }
 
@@ -256,7 +258,9 @@ public class MainFrame extends JFrame {
         item.addActionListener(e -> navigateTo(key));
         navItems.put(key, item);
         container.add(item);
-        container.add(Box.createVerticalStrut(3));
+        Component strut = Box.createVerticalStrut(3);
+        navStruts.put(key, strut);
+        container.add(strut);
     }
 
     private void initRightArea() {
@@ -288,10 +292,14 @@ public class MainFrame extends JFrame {
                     if (!WebSocketClientHandler.getInstance().isConnected()) {
                         WebSocketClientHandler.getInstance().reconnectNow();
                     }
-                    if (CARD_TRANSAKSI.equals(activeCardKey)) {
-                        riwayatTransaksiPanel.reloadData();
+                    if (UserSession.getCurrentUser().getRole() == Role.KASIR) {
+                        if (CARD_TRANSAKSI.equals(activeCardKey)) {
+                            riwayatTransaksiPanel.reloadData();
+                        } else {
+                            terminalKasirPanel.loadCatalogData();
+                        }
                     } else {
-                        terminalKasirPanel.loadCatalogData();
+                        terminalKasirPanel.refreshCatalogSilently();
                     }
                 }
             }
@@ -302,9 +310,9 @@ public class MainFrame extends JFrame {
         lblDate.setFont(ThemeConfig.FONT_META);
         lblDate.setForeground(ThemeConfig.TEXT_SECONDARY);
 
-        // User Profile Chip (pill sejati 38px, klik untuk switch role preview / toggle RBAC / login)
+        // User Profile Chip (murni indikator identitas pengguna aktif)
         profileChip = new ProfileChipPanel();
-        profileChip.setToolTipText("Klik untuk switch Role Preview, toggle RBAC, atau Login");
+        profileChip.setCursor(Cursor.getDefaultCursor());
 
         avatarCircle = new AvatarCircle("NS");
 
@@ -317,12 +325,6 @@ public class MainFrame extends JFrame {
         profileChip.add(avatarCircle);
         profileChip.add(lblUserName);
         profileChip.add(roleBadge);
-        profileChip.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                showProfileMenu(profileChip);
-            }
-        });
 
         topRight.add(lblSyncStatus);
         topRight.add(createVerticalDot());
@@ -370,45 +372,18 @@ public class MainFrame extends JFrame {
         return sep;
     }
 
-    private void showProfileMenu(JPanel anchor) {
-        JPopupMenu menu = new JPopupMenu();
-
-        JMenuItem header = new JMenuItem("Switch Role Preview:");
-        header.setEnabled(false);
-        menu.add(header);
-
-        for (Role r : Role.values()) {
-            JMenuItem roleItem = new JMenuItem("Gunakan Role " + r.getDisplayName());
-            roleItem.addActionListener(e -> {
-                UserSession.switchPreviewRole(r);
-                updateProfileChip();
-                applyRolePermissions(r);
-            });
-            menu.add(roleItem);
+    public static String getDefaultCardForRole(Role role) {
+        if (role == Role.BARISTA) {
+            return CARD_ANTREAN_BARISTA;
         }
-
-        menu.addSeparator();
-
-        JCheckBoxMenuItem chkPreview = new JCheckBoxMenuItem("Tampilkan Semua Menu Sidebar", SHOW_ALL_SIDEBAR_PREVIEW);
-        chkPreview.addActionListener(e -> {
-            SHOW_ALL_SIDEBAR_PREVIEW = chkPreview.isSelected();
-            AppConfig.SHOW_ALL_SIDEBAR_PREVIEW = SHOW_ALL_SIDEBAR_PREVIEW;
-            applyRolePermissions(UserSession.getCurrentUser().getRole());
-        });
-        menu.add(chkPreview);
-
-        menu.addSeparator();
-
-        JMenuItem loginItem = new JMenuItem("Buka Form Login...");
-        loginItem.addActionListener(e -> openLoginFrame());
-        menu.add(loginItem);
-
-        menu.show(anchor, 0, anchor.getHeight() + 4);
+        if (role == Role.MANAGER) {
+            return CARD_DASHBOARD;
+        }
+        return CARD_TERMINAL_KASIR;
     }
 
     /**
-     * Mengatur visibilitas menu sidebar sesuai peran (RBAC).
-     * Bila SHOW_ALL_SIDEBAR_PREVIEW = true, seluruh menu tetap tampil untuk demo Frame Utama.
+     * Mengatur visibilitas menu sidebar secara ketat sesuai peran pengguna aktif (RBAC).
      */
     public void applyRolePermissions(Role role) {
         for (Map.Entry<Role, JLabel> entry : sectionHeaders.entrySet()) {
@@ -418,16 +393,15 @@ public class MainFrame extends JFrame {
         for (NavItem item : navItems.values()) {
             boolean allowed = SHOW_ALL_SIDEBAR_PREVIEW || item.getOwnerRole() == role;
             item.setVisible(allowed);
+            Component strut = navStruts.get(item.getKey());
+            if (strut != null) {
+                strut.setVisible(allowed);
+            }
         }
 
         NavItem activeItem = navItems.get(activeCardKey);
         if (activeItem == null || !activeItem.isVisible()) {
-            for (NavItem candidate : navItems.values()) {
-                if (candidate.isVisible()) {
-                    navigateTo(candidate.getKey());
-                    break;
-                }
-            }
+            navigateTo(getDefaultCardForRole(role));
         }
         sidebarContainer.revalidate();
         sidebarContainer.repaint();
@@ -436,6 +410,9 @@ public class MainFrame extends JFrame {
     public void navigateTo(String cardKey) {
         NavItem target = navItems.get(cardKey);
         if (target == null) {
+            return;
+        }
+        if (!SHOW_ALL_SIDEBAR_PREVIEW && target.getOwnerRole() != UserSession.getCurrentUser().getRole()) {
             return;
         }
         activeCardKey = cardKey;
@@ -483,6 +460,9 @@ public class MainFrame extends JFrame {
         }
 
         sidebarContainer.setPreferredSize(new Dimension(sidebarWidth, 0));
+        if (!shouldCompact) {
+            lblOutletInfo.setText(formatOutletHtml(windowWidth >= 1150 ? 168 : 144));
+        }
         if (compactSidebar != shouldCompact) {
             compactSidebar = shouldCompact;
             brandTextPanel.setVisible(!shouldCompact);
@@ -596,9 +576,14 @@ public class MainFrame extends JFrame {
     private void openLoginFrame() {
         WebSocketClientHandler.getInstance().removeStatusListener(wsStatusListener);
         WebSocketClientHandler.getInstance().removeEventListener(wsEventListener);
+        UserSession.logout();
         LoginFrame login = new LoginFrame();
         login.setVisible(true);
         dispose();
+    }
+
+    private String formatOutletHtml(int widthPx) {
+        return "<html><div style='width:" + widthPx + "px;'>" + AppConfig.OUTLET_INFO + "</div></html>";
     }
 
     @Override
@@ -637,6 +622,20 @@ public class MainFrame extends JFrame {
         return terminalKasirPanel;
     }
 
+    public RiwayatTransaksiPanel getRiwayatTransaksiPanel() {
+        return riwayatTransaksiPanel;
+    }
+
+    public List<String> getVisibleNavKeys() {
+        List<String> keys = new ArrayList<>();
+        for (NavItem item : navItems.values()) {
+            if (item.isVisible()) {
+                keys.add(item.getKey());
+            }
+        }
+        return keys;
+    }
+
     public String getActiveCardKey() {
         return activeCardKey;
     }
@@ -666,28 +665,14 @@ public class MainFrame extends JFrame {
     }
 
     /**
-     * Chip profil berbentuk pill sejati (tinggi 38px, arc = height - 2) dengan border lembut dan efek hover.
+     * Chip profil berbentuk pill sejati (tinggi 38px) murni sebagai indikator identitas pengguna aktif.
      */
     private static final class ProfileChipPanel extends JPanel {
-        private boolean hovered = false;
 
         private ProfileChipPanel() {
             super(new MigLayout("insets 5 6 5 10, gapx 8, aligny center", "[28!][][]", "[28!, center]"));
             setOpaque(false);
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() {
-                @Override
-                public void mouseEntered(MouseEvent e) {
-                    hovered = true;
-                    repaint();
-                }
-
-                @Override
-                public void mouseExited(MouseEvent e) {
-                    hovered = false;
-                    repaint();
-                }
-            });
+            setCursor(Cursor.getDefaultCursor());
         }
 
         @Override
@@ -714,7 +699,7 @@ public class MainFrame extends JFrame {
                 float arc = Math.max(0f, Math.min(w, h));
                 RoundRectangle2D.Float shape = new RoundRectangle2D.Float(1f, 1f, w, h, arc, arc);
 
-                g2.setColor(hovered ? ThemeConfig.PRIMARY_SAND_TINT : ThemeConfig.BG_CANVAS);
+                g2.setColor(ThemeConfig.BG_CANVAS);
                 g2.fill(shape);
 
                 g2.setColor(ThemeConfig.BORDER_SOFT);

@@ -18,7 +18,7 @@ node server.js
 cd "c:\laragon\www\realtime-application-tier-php"
 php -S localhost:8000 -t public public/router.php
 ```
-3. **Client-Tier (Java Swing Desktop):**
+### Menjalankan Client-Tier Java Swing
 ```powershell
 if (Test-Path bin) { Remove-Item -Recurse -Force bin }
 New-Item -ItemType Directory -Path bin | Out-Null
@@ -27,9 +27,9 @@ javac -encoding UTF-8 -cp "lib/*" -d bin $files
 java -cp "bin;lib/*" ComPosApp
 ```
 
-Untuk memulai dari form login:
+Secara default aplikasi membuka **Form Login** dan memfilter menu sidebar secara ketat sesuai peran pengguna (`KASIR`, `BARISTA`, `MANAGER`). Untuk pintasan pengujian langsung ke Frame Utama Kasir:
 ```powershell
-java -cp "bin;lib/*" ComPosApp --login
+java -cp "bin;lib/*" ComPosApp --direct
 ```
 
 ## Akun Demo (Sesuai Studi Kasus Excel)

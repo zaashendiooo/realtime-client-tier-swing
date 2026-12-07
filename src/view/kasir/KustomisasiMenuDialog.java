@@ -33,6 +33,8 @@ public class KustomisasiMenuDialog extends JDialog {
     private final List<OptionChip> ukuranChips = new ArrayList<>();
     private final List<OptionChip> suhuChips = new ArrayList<>();
 
+    private JPanel headerPanel;
+    private RoundedPanel stockBadge;
     private JTextField txtCatatan;
     private JLabel lblQty;
     private JButton btnMinus;
@@ -56,7 +58,7 @@ public class KustomisasiMenuDialog extends JDialog {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setResizable(false);
         getContentPane().setBackground(ThemeConfig.SURFACE);
-        setLayout(new MigLayout("wrap 1, insets 22, gapy 14, fillx", "[430!, grow, fill]"));
+        setLayout(new MigLayout("wrap 1, insets 22, gapy 14, fillx", "[470!, grow, fill]"));
 
         initHeader();
         initOptions();
@@ -69,10 +71,10 @@ public class KustomisasiMenuDialog extends JDialog {
     }
 
     private void initHeader() {
-        JPanel header = new JPanel(new BorderLayout(12, 4));
-        header.setOpaque(false);
+        headerPanel = new JPanel(new MigLayout("insets 0, fillx", "[0:0, grow, fill]12[]", "[top]"));
+        headerPanel.setOpaque(false);
 
-        JPanel left = new JPanel(new MigLayout("wrap 1, insets 0, gap 2"));
+        JPanel left = new JPanel(new MigLayout("wrap 1, insets 0, gap 2, fillx", "[0:0, grow, fill]"));
         left.setOpaque(false);
 
         JLabel lblMeta = new JLabel(menuItem.getKategori() + " • " + menuItem.getKodeMenu());
@@ -83,28 +85,25 @@ public class KustomisasiMenuDialog extends JDialog {
         lblName.setFont(ThemeConfig.fontBold(19));
         lblName.setForeground(ThemeConfig.TEXT_PRIMARY);
 
-        JLabel lblDesc = new JLabel("<html><body style='width:305px;'>" + menuItem.getDeskripsi() + "</body></html>");
+        JLabel lblDesc = new JLabel("<html><div style='width:295px;'>" + menuItem.getDeskripsi() + "</div></html>");
         lblDesc.setFont(ThemeConfig.FONT_META);
         lblDesc.setForeground(ThemeConfig.TEXT_SECONDARY);
 
-        left.add(lblMeta);
-        left.add(lblName);
-        left.add(lblDesc);
+        left.add(lblMeta, "growx");
+        left.add(lblName, "growx");
+        left.add(lblDesc, "growx");
 
-        RoundedPanel stockBadge = new RoundedPanel(8, ThemeConfig.PRIMARY_SAND_TINT, ThemeConfig.PRIMARY_SAND, 1f);
+        stockBadge = new RoundedPanel(8, ThemeConfig.PRIMARY_SAND_TINT, ThemeConfig.PRIMARY_SAND, 1f);
         stockBadge.setLayout(new FlowLayout(FlowLayout.CENTER, 10, 4));
         JLabel lblStock = new JLabel("Stok: " + maxStock);
         lblStock.setFont(ThemeConfig.FONT_META_BOLD);
         lblStock.setForeground(ThemeConfig.SECONDARY_TERRA);
         stockBadge.add(lblStock);
+        stockBadge.setMinimumSize(stockBadge.getPreferredSize());
 
-        JPanel badgeWrap = new JPanel(new BorderLayout());
-        badgeWrap.setOpaque(false);
-        badgeWrap.add(stockBadge, BorderLayout.NORTH);
-
-        header.add(left, BorderLayout.CENTER);
-        header.add(badgeWrap, BorderLayout.EAST);
-        add(header);
+        headerPanel.add(left, "growx");
+        headerPanel.add(stockBadge, "aligny top");
+        add(headerPanel, "growx");
     }
 
     private void initOptions() {
@@ -272,6 +271,14 @@ public class KustomisasiMenuDialog extends JDialog {
         label.setFont(ThemeConfig.FONT_META_BOLD);
         label.setForeground(ThemeConfig.TEXT_SECONDARY);
         return label;
+    }
+
+    public JPanel getHeaderPanel() {
+        return headerPanel;
+    }
+
+    public RoundedPanel getStockBadge() {
+        return stockBadge;
     }
 
     private static final class OptionChip extends ThemeConfig.RoundedButton {
