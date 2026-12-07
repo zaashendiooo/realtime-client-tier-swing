@@ -1,0 +1,27 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "ComPosApp",
+            "request": "launch",
+            "mainClass": "ComPosApp",
+            "projectName": "realtime-client-tier_d4754dec"
+        },
+        {
+            "type": "java",
+            "name": "Launch ComPosApp",
+            "request": "launch",
+            "mainClass": "ComPosApp",
+            "projectName": "realtime-client-tier"
+        },
+        {
+            "type": "java",
+            "name": "Launch ComPosApp (Login First)",
+            "request": "launch",
+            "mainClass": "ComPosApp",
+            "args": "--login",
+            "projectName": "realtime-client-tier"
+        }
+    ]
+}
