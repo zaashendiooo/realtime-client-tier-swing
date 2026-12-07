@@ -2,212 +2,288 @@ package view.manager;
 
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
+import controller.manager.ManagerController;
 import java.awt.BorderLayout;
-import java.util.ArrayList;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.RoundRectangle2D;
+import java.util.Collections;
 import java.util.List;
+import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
-import model.kasir.Transaksi;
+import javax.swing.table.DefaultTableModel;
+import model.manager.RingkasanOmzet;
 import net.miginfocom.swing.MigLayout;
 
-/**
- * Panel Dashboard Manager (Modul Manager).
- * Menampilkan ringkasan KPI serta feed aktivitas real-time yang diterima melalui WebSocket.
- */
 public class DashboardManagerPanel extends JPanel {
 
-    private static final int MAX_FEED_ITEMS = 25;
+    private final ManagerController controller = new ManagerController();
 
     private JLabel lblTitle;
-    private JLabel lblLiveTxCount;
-    private JLabel lblLiveOmzet;
-    private JPanel feedListPanel;
+    private JLabel lblOmzetVal;
+    private JLabel lblOmzetNote;
+    private JLabel lblTrxVal;
+    private JLabel lblTrxNote;
+    private JLabel lblBestVal;
+    private JLabel lblBestNote;
+    private JLabel lblAvgVal;
+    private JLabel lblAvgNote;
 
-    private int realtimeTxCount = 0;
-    private long realtimeOmzetTotal = 0L;
-    private final List<String[]> activityEntries = new ArrayList<>();
+    private HourlyChartPanel chartPanel;
+    private DefaultTableModel recentTableModel;
 
     public DashboardManagerPanel() {
         setBackground(ThemeConfig.BG_CANVAS);
-        setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 16, fill", "[grow, fill]", "[]8[]12[]12[grow, fill]"));
+        setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 16, fill", "[grow, fill]", "[]12[]14[grow, fill]"));
 
         initHeader();
-        initDevBanner();
-        initKpiPreview();
-        initRealtimeFeedPanel();
+        initKpiGrid();
+        initBottomSection();
+        reloadData();
     }
 
     private void initHeader() {
-        JPanel header = new JPanel(new MigLayout("wrap 1, insets 0, gap 2"));
+        JPanel header = new JPanel(new BorderLayout(12, 0));
         header.setOpaque(false);
+
+        JPanel left = new JPanel(new MigLayout("wrap 1, insets 0, gap 2"));
+        left.setOpaque(false);
 
         lblTitle = new JLabel("Dashboard Manager");
         lblTitle.setFont(ThemeConfig.FONT_TITLE);
         lblTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
 
-        JLabel lblSub = new JLabel("Pantau ringkasan omzet outlet, jumlah pesanan, dan aktivitas real-time.");
+        JLabel lblSub = new JLabel("Ringkasan performa penjualan Kopi Kenangan, tren per jam, dan transaksi terkini.");
         lblSub.setFont(ThemeConfig.FONT_SUBTITLE);
         lblSub.setForeground(ThemeConfig.TEXT_SECONDARY);
 
-        header.add(lblTitle);
-        header.add(lblSub);
-        add(header);
+        left.add(lblTitle);
+        left.add(lblSub);
+
+        JButton btnRefresh = ThemeConfig.createOutlineButton("Muat Ulang Data", 10);
+        btnRefresh.addActionListener(e -> reloadData());
+
+        header.add(left, BorderLayout.WEST);
+        header.add(btnRefresh, BorderLayout.EAST);
+        add(header, "growx");
     }
 
-    private void initDevBanner() {
-        RoundedPanel banner = new RoundedPanel(12, ThemeConfig.ACCENT_COBALT_SOFT, ThemeConfig.BORDER_SOFT, 1.0f);
-        banner.setLayout(new BorderLayout(12, 4));
-        banner.setBorder(new EmptyBorder(14, 16, 14, 16));
-
-        JLabel lblBadge = new JLabel("Area Kerja Modul Manager — Terhubung WebSocket Live");
-        lblBadge.setFont(ThemeConfig.FONT_BODY_BOLD);
-        lblBadge.setForeground(ThemeConfig.ACCENT_COBALT);
-
-        JLabel lblHint = new JLabel(
-                "<html>Gunakan <b>ManagerController</b>, <b>LoadDashboardWorker</b>, <b>ManagerApiClient</b>, "
-                        + "dan model <b>RingkasanOmzet</b> untuk menghubungkan grafik & statistik omzet real-time.</html>");
-        lblHint.setFont(ThemeConfig.FONT_META);
-        lblHint.setForeground(ThemeConfig.TEXT_PRIMARY);
-
-        banner.add(lblBadge, BorderLayout.NORTH);
-        banner.add(lblHint, BorderLayout.CENTER);
-        add(banner, "growx");
-    }
-
-    private void initKpiPreview() {
-        JPanel grid = new JPanel(new MigLayout("insets 0, gap 14, fillx", "[grow, fill][grow, fill][grow, fill]"));
+    private void initKpiGrid() {
+        JPanel grid = new JPanel(new MigLayout("insets 0, gap 14, fillx", "[grow, fill][grow, fill][grow, fill][grow, fill]"));
         grid.setOpaque(false);
 
-        lblLiveOmzet = new JLabel("Rp 0 (Sesi Live)");
-        lblLiveTxCount = new JLabel("0 event");
+        lblOmzetVal = new JLabel("Rp 0");
+        lblOmzetNote = new JLabel("Memuat data...");
+        grid.add(createKpiCard("Total Omzet", lblOmzetVal, lblOmzetNote, ThemeConfig.SECONDARY_TERRA));
 
-        grid.add(createKpiCard("Omzet Sesi Live", lblLiveOmzet, "Bertambah otomatis via WebSocket"), "growx");
-        grid.add(createKpiCard("Transaksi Live Masuk", lblLiveTxCount, "Kasir & Barista terhubung"), "growx");
-        grid.add(createKpiCard("Menu Andalan", new JLabel("Kopi Kenangan Mantan"), "Outlet 01 Indramayu"), "growx");
+        lblTrxVal = new JLabel("0 Nota");
+        lblTrxNote = new JLabel("Transaksi valid");
+        grid.add(createKpiCard("Jumlah Transaksi", lblTrxVal, lblTrxNote, ThemeConfig.ACCENT_COBALT));
+
+        lblBestVal = new JLabel("-");
+        lblBestNote = new JLabel("0 cup terjual");
+        grid.add(createKpiCard("Menu Terlaris", lblBestVal, lblBestNote, ThemeConfig.SUCCESS));
+
+        lblAvgVal = new JLabel("Rp 0");
+        lblAvgNote = new JLabel("Rata-rata nilai nota");
+        grid.add(createKpiCard("Average Order Value", lblAvgVal, lblAvgNote, ThemeConfig.WARNING));
+
         add(grid, "growx");
     }
 
-    private JPanel createKpiCard(String title, JLabel valueLabel, String note) {
+    private JPanel createKpiCard(String title, JLabel valLabel, JLabel noteLabel, Color accent) {
         RoundedPanel card = new RoundedPanel(12, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         card.setLayout(new MigLayout("wrap 1, insets 16, gap 4"));
-        JLabel l1 = new JLabel(title);
-        l1.setFont(ThemeConfig.FONT_META_BOLD);
-        l1.setForeground(ThemeConfig.TEXT_SECONDARY);
-        valueLabel.setFont(ThemeConfig.fontBold(19));
-        valueLabel.setForeground(ThemeConfig.SECONDARY_TERRA);
-        JLabel l3 = new JLabel(note);
-        l3.setFont(ThemeConfig.FONT_META);
-        l3.setForeground(ThemeConfig.TEXT_SECONDARY);
-        card.add(l1);
-        card.add(valueLabel);
-        card.add(l3);
+
+        JLabel lTitle = new JLabel(title);
+        lTitle.setFont(ThemeConfig.FONT_META_BOLD);
+        lTitle.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        valLabel.setFont(ThemeConfig.fontBold(19));
+        valLabel.setForeground(accent);
+
+        noteLabel.setFont(ThemeConfig.FONT_META);
+        noteLabel.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        card.add(lTitle);
+        card.add(valLabel);
+        card.add(noteLabel);
         return card;
     }
 
-    private void initRealtimeFeedPanel() {
-        RoundedPanel card = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
-        card.setLayout(new MigLayout("wrap 1, insets 16, gapy 8, fill", "[grow, fill]", "[]6[grow, fill]"));
+    private void initBottomSection() {
+        JPanel split = new JPanel(new MigLayout("insets 0, gap 16, fill", "[48%, grow, fill][52%, grow, fill]", "[grow, fill]"));
+        split.setOpaque(false);
 
-        JLabel lblFeedTitle = new JLabel("Feed Aktivitas Real-Time (WebSocket ws://localhost:3000)");
-        lblFeedTitle.setFont(ThemeConfig.FONT_SECTION);
-        lblFeedTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
-        card.add(lblFeedTitle, "growx");
+        // Kiri: Grafik Omzet Per Jam
+        RoundedPanel chartCard = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
+        chartCard.setLayout(new BorderLayout(0, 10));
+        chartCard.setBorder(new EmptyBorder(16, 18, 16, 18));
 
-        feedListPanel = new JPanel(new MigLayout("wrap 1, insets 4, gapy 6, fillx", "[grow, fill]"));
-        feedListPanel.setBackground(ThemeConfig.SURFACE);
-        JScrollPane scroll = new JScrollPane(feedListPanel);
-        scroll.setBorder(null);
-        scroll.getViewport().setBackground(ThemeConfig.SURFACE);
-        scroll.getVerticalScrollBar().setUnitIncrement(12);
-        card.add(scroll, "grow");
+        JLabel lblChartTitle = new JLabel("Distribusi Penjualan per Jam");
+        lblChartTitle.setFont(ThemeConfig.FONT_SECTION);
+        lblChartTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
+        chartCard.add(lblChartTitle, BorderLayout.NORTH);
 
-        add(card, "grow");
-        renderFeed();
-    }
+        chartPanel = new HourlyChartPanel();
+        chartCard.add(chartPanel, BorderLayout.CENTER);
 
-    /**
-     * Menerima event broadcast WebSocket dan memperbarui feed aktivitas Manager.
-     */
-    public void onRealtimeEvent(String eventName, Transaksi trx, String timestamp) {
-        String ev = (eventName != null && !eventName.isBlank()) ? eventName : "EVENT";
-        String timePart = extractShortTime(timestamp);
+        // Kanan: Transaksi Terbaru
+        RoundedPanel tableCard = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
+        tableCard.setLayout(new BorderLayout(0, 10));
+        tableCard.setBorder(new EmptyBorder(16, 18, 16, 18));
 
-        if ("TRANSAKSI_BARU".equalsIgnoreCase(ev) && trx != null) {
-            realtimeTxCount++;
-            realtimeOmzetTotal += Math.max(0L, trx.getTotalBayar());
-            lblLiveTxCount.setText(realtimeTxCount + " transaksi");
-            lblLiveOmzet.setText(ThemeConfig.formatRupiah(realtimeOmzetTotal));
-        }
+        JLabel lblRecentTitle = new JLabel("Aktivitas Transaksi Terakhir");
+        lblRecentTitle.setFont(ThemeConfig.FONT_SECTION);
+        lblRecentTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
+        tableCard.add(lblRecentTitle, BorderLayout.NORTH);
 
-        String summary;
-        if (trx != null && trx.getNoNota() != null && !trx.getNoNota().isBlank()) {
-            summary = trx.getNoNota() + " • " + trx.getMetodePembayaran()
-                    + " • " + ThemeConfig.formatRupiah(trx.getTotalBayar())
-                    + " (" + (trx.getStatus() != null ? trx.getStatus() : "-") + ")";
-        } else {
-            summary = "Pembaruan sinkronisasi data dari server aplikasi.";
-        }
-
-        activityEntries.add(0, new String[]{ev, summary, timePart});
-        while (activityEntries.size() > MAX_FEED_ITEMS) {
-            activityEntries.remove(activityEntries.size() - 1);
-        }
-        renderFeed();
-    }
-
-    private void renderFeed() {
-        feedListPanel.removeAll();
-        if (activityEntries.isEmpty()) {
-            JPanel emptyBox = new JPanel(new MigLayout("wrap 1, insets 24, align center center", "[center]"));
-            emptyBox.setOpaque(false);
-            JLabel lbl = new JLabel("Grafik tren penjualan per jam & feed aktivitas real-time akan muncul otomatis saat ada transaksi baru.");
-            lbl.setFont(ThemeConfig.FONT_BODY);
-            lbl.setForeground(ThemeConfig.TEXT_SECONDARY);
-            emptyBox.add(lbl);
-            feedListPanel.add(emptyBox, "growx");
-        } else {
-            for (String[] entry : activityEntries) {
-                RoundedPanel row = new RoundedPanel(8, ThemeConfig.BG_CANVAS, ThemeConfig.BORDER_SOFT, 1f);
-                row.setLayout(new BorderLayout(12, 0));
-                row.setBorder(new EmptyBorder(8, 12, 8, 12));
-
-                JLabel lblEv = new JLabel(entry[0]);
-                lblEv.setFont(ThemeConfig.FONT_META_BOLD);
-                lblEv.setForeground(ThemeConfig.ACCENT_COBALT);
-
-                JLabel lblSummary = new JLabel(entry[1]);
-                lblSummary.setFont(ThemeConfig.FONT_BODY);
-                lblSummary.setForeground(ThemeConfig.TEXT_PRIMARY);
-
-                JLabel lblTime = new JLabel(entry[2]);
-                lblTime.setFont(ThemeConfig.FONT_META);
-                lblTime.setForeground(ThemeConfig.TEXT_SECONDARY);
-
-                row.add(lblEv, BorderLayout.WEST);
-                row.add(lblSummary, BorderLayout.CENTER);
-                row.add(lblTime, BorderLayout.EAST);
-                feedListPanel.add(row, "growx");
+        recentTableModel = new DefaultTableModel(
+                new String[]{"Kode Nota", "Pelanggan", "Metode", "Total", "Status"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
             }
-        }
-        feedListPanel.revalidate();
-        feedListPanel.repaint();
+        };
+        JTable tblRecent = new JTable(recentTableModel);
+        tblRecent.setFillsViewportHeight(true);
+        JScrollPane scroll = new JScrollPane(tblRecent);
+        scroll.setBorder(null);
+        tableCard.add(scroll, BorderLayout.CENTER);
+
+        split.add(chartCard, "grow");
+        split.add(tableCard, "grow");
+        add(split, "grow");
     }
 
-    private static String extractShortTime(String timestamp) {
-        if (timestamp == null || timestamp.isBlank()) {
-            return "";
-        }
-        int tIdx = timestamp.indexOf('T');
-        if (tIdx >= 0 && timestamp.length() >= tIdx + 9) {
-            return timestamp.substring(tIdx + 1, tIdx + 9) + " WIB";
-        }
-        return timestamp;
+    public void reloadData() {
+        controller.loadRingkasan(
+                data -> {
+                    lblOmzetVal.setText(ThemeConfig.formatRupiah(data.getTotalOmzetHariIni()));
+                    lblOmzetNote.setText("Tersinkronisasi dengan database");
+                    lblTrxVal.setText(data.getTotalTransaksi() + " Nota");
+                    lblTrxNote.setText("Status pesanan aktif & selesai");
+                    lblBestVal.setText(data.getMenuTerlaris() != null ? data.getMenuTerlaris() : "-");
+                    lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual");
+                    lblAvgVal.setText(ThemeConfig.formatRupiah(data.getRataRataOrder()));
+                    lblAvgNote.setText("Per transaksi berhasil");
+
+                    chartPanel.setData(data.getHourlySales());
+
+                    recentTableModel.setRowCount(0);
+                    if (data.getRecentTransactions() != null) {
+                        for (RingkasanOmzet.RecentTx tx : data.getRecentTransactions()) {
+                            recentTableModel.addRow(new Object[]{
+                                tx.getKodeTransaksi(),
+                                tx.getNamaPelanggan(),
+                                tx.getMetodePembayaran(),
+                                ThemeConfig.formatRupiah(tx.getTotalHarga()),
+                                tx.getStatusPesanan().toUpperCase()
+                            });
+                        }
+                    }
+                },
+                err -> JOptionPane.showMessageDialog(
+                        SwingUtilities.getWindowAncestor(this),
+                        err,
+                        "Gagal Memuat Dashboard",
+                        JOptionPane.WARNING_MESSAGE));
     }
 
     public void applyResponsiveBreakpoint(int windowWidth) {
         lblTitle.setFont(windowWidth < 850 ? ThemeConfig.FONT_TITLE_COMPACT : ThemeConfig.FONT_TITLE);
         setBorder(windowWidth < 850 ? new EmptyBorder(14, 16, 14, 16) : new EmptyBorder(20, 24, 20, 24));
+    }
+
+    private static final class HourlyChartPanel extends JPanel {
+        private List<RingkasanOmzet.HourlyStat> stats = Collections.emptyList();
+
+        private HourlyChartPanel() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(240, 220));
+        }
+
+        private void setData(List<RingkasanOmzet.HourlyStat> stats) {
+            this.stats = stats != null ? stats : Collections.emptyList();
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+                int w = getWidth();
+                int h = getHeight();
+                if (stats.isEmpty()) {
+                    g2.setFont(ThemeConfig.FONT_BODY);
+                    g2.setColor(ThemeConfig.TEXT_SECONDARY);
+                    String msg = "Belum ada data transaksi untuk grafik per jam.";
+                    FontMetrics fm = g2.getFontMetrics();
+                    g2.drawString(msg, (w - fm.stringWidth(msg)) / 2, h / 2);
+                    return;
+                }
+
+                long maxOmzet = 1L;
+                for (RingkasanOmzet.HourlyStat s : stats) {
+                    if (s.getOmzet() > maxOmzet) {
+                        maxOmzet = s.getOmzet();
+                    }
+                }
+
+                int padLeft = 16;
+                int padRight = 16;
+                int padTop = 26;
+                int padBottom = 30;
+                int chartW = Math.max(40, w - padLeft - padRight);
+                int chartH = Math.max(40, h - padTop - padBottom);
+
+                int count = stats.size();
+                int slotW = chartW / count;
+                int barW = Math.min(44, Math.max(16, slotW - 14));
+
+                for (int i = 0; i < count; i++) {
+                    RingkasanOmzet.HourlyStat s = stats.get(i);
+                    int barH = (int) Math.round((s.getOmzet() / (double) maxOmzet) * chartH);
+                    int x = padLeft + i * slotW + (slotW - barW) / 2;
+                    int y = padTop + (chartH - barH);
+
+                    g2.setColor(ThemeConfig.SECONDARY_TERRA);
+                    g2.fill(new RoundRectangle2D.Double(x, y, barW, Math.max(4, barH), 8, 8));
+
+                    g2.setFont(ThemeConfig.FONT_META_BOLD);
+                    g2.setColor(ThemeConfig.TEXT_PRIMARY);
+                    String valLabel = (s.getOmzet() / 1000) + "k";
+                    FontMetrics fm = g2.getFontMetrics();
+                    g2.drawString(valLabel, x + (barW - fm.stringWidth(valLabel)) / 2, y - 5);
+
+                    g2.setFont(ThemeConfig.FONT_META);
+                    g2.setColor(ThemeConfig.TEXT_SECONDARY);
+                    String timeLabel = s.getLabelJam();
+                    g2.drawString(timeLabel, x + (barW - fm.stringWidth(timeLabel)) / 2, padTop + chartH + 18);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+
+
+    public void onRealtimeEvent(String eventName, model.kasir.Transaksi trx, String timestamp) {
+        javax.swing.SwingUtilities.invokeLater(this::reloadData);
     }
 }
