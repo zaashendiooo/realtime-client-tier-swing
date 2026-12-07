@@ -1,0 +1,577 @@
+package view.kasir;
+
+import com.formdev.flatlaf.FlatClientProperties;
+import common.theme.RoundedPanel;
+import common.theme.ThemeConfig;
+import controller.kasir.KasirController;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.util.List;
+import java.util.function.Consumer;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import model.kasir.CartItem;
+import model.kasir.Transaksi;
+import net.miginfocom.swing.MigLayout;
+
+/**
+ * Panel Keranjang Belanja di sisi kanan Terminal Kasir.
+ * Menampilkan item kustomisasi, total bayar langsung sesuai jumlah subtotal,
+ * metode pembayaran Tunai (dengan kalkulasi kembalian real-time) & QRIS (nominal pas),
+ * serta tombol Bayar & Kirim ke Barista (shortcut F9).
+ */
+public class KeranjangPanel extends RoundedPanel {
+
+    private static final String CARD_EMPTY = "EMPTY";
+    private static final String CARD_ITEMS = "ITEMS";
+
+    private final KasirController controller;
+    private final Runnable onCartChanged;
+    private final Consumer<Transaksi> onCheckoutSuccess;
+
+    private JLabel lblCountBadge;
+    private JButton btnKosongkan;
+    private JLabel lblInvoiceNo;
+
+    private CardLayout centerCards;
+    private JPanel centerContainer;
+    private JPanel itemsListPanel;
+
+    private JLabel lblItemCountVal;
+    private JLabel lblTotalVal;
+
+    private ThemeConfig.RoundedButton btnTunai;
+    private ThemeConfig.RoundedButton btnQris;
+    private String selectedMethod = "Tunai";
+
+    private CardLayout paymentDetailCards;
+    private JPanel paymentDetailContainer;
+    private JTextField txtUangDiterima;
+    private JLabel lblKembalianVal;
+
+    private ThemeConfig.RoundedButton btnBayar;
+    private boolean processingCheckout = false;
+
+    public KeranjangPanel(
+            KasirController controller,
+            Runnable onCartChanged,
+            Consumer<Transaksi> onCheckoutSuccess) {
+        super(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
+        this.controller = controller;
+        this.onCartChanged = onCartChanged;
+        this.onCheckoutSuccess = onCheckoutSuccess;
+
+        setLayout(new BorderLayout(0, 10));
+        setBorder(new EmptyBorder(16, 16, 16, 16));
+
+        initHeader();
+        initCenter();
+        initBottomSummary();
+        refreshCart();
+    }
+
+    private void initHeader() {
+        JPanel header = new JPanel(new BorderLayout(0, 4));
+        header.setOpaque(false);
+
+        JPanel topRow = new JPanel(new BorderLayout());
+        topRow.setOpaque(false);
+
+        JPanel titleGroup = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        titleGroup.setOpaque(false);
+
+        JLabel lblIcon = new JLabel(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.CART, 18, ThemeConfig.SECONDARY_TERRA));
+        JLabel lblTitle = new JLabel("Keranjang");
+        lblTitle.setFont(ThemeConfig.FONT_SECTION);
+        lblTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
+
+        RoundedPanel badgeWrap = new RoundedPanel(999, ThemeConfig.PRIMARY_SAND, null, 0f);
+        badgeWrap.setLayout(new FlowLayout(FlowLayout.CENTER, 8, 2));
+        lblCountBadge = new JLabel("0");
+        lblCountBadge.setFont(ThemeConfig.FONT_META_BOLD);
+        lblCountBadge.setForeground(ThemeConfig.TEXT_PRIMARY);
+        badgeWrap.add(lblCountBadge);
+
+        titleGroup.add(lblIcon);
+        titleGroup.add(lblTitle);
+        titleGroup.add(badgeWrap);
+
+        btnKosongkan = new JButton("Kosongkan");
+        btnKosongkan.setFont(ThemeConfig.FONT_META_BOLD);
+        btnKosongkan.setForeground(ThemeConfig.DANGER);
+        btnKosongkan.setContentAreaFilled(false);
+        btnKosongkan.setBorderPainted(false);
+        btnKosongkan.setFocusPainted(false);
+        btnKosongkan.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btnKosongkan.addActionListener(e -> {
+            controller.clearCart();
+            refreshCart();
+            if (onCartChanged != null) {
+                onCartChanged.run();
+            }
+        });
+
+        topRow.add(titleGroup, BorderLayout.WEST);
+        topRow.add(btnKosongkan, BorderLayout.EAST);
+
+        lblInvoiceNo = new JLabel("#" + controller.getNextPreviewInvoiceNumber());
+        lblInvoiceNo.setFont(ThemeConfig.FONT_META);
+        lblInvoiceNo.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        header.add(topRow, BorderLayout.NORTH);
+        header.add(lblInvoiceNo, BorderLayout.SOUTH);
+        add(header, BorderLayout.NORTH);
+    }
+
+    private void initCenter() {
+        centerCards = new CardLayout();
+        centerContainer = new JPanel(centerCards);
+        centerContainer.setOpaque(false);
+
+        JPanel emptyState = new JPanel(new MigLayout("wrap 1, insets 14, align center center", "[center]"));
+        emptyState.setOpaque(false);
+        JLabel emptyIcon = new JLabel(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.CART, 36, ThemeConfig.PRIMARY_SAND));
+        JLabel emptyTitle = new JLabel("Keranjang masih kosong");
+        emptyTitle.setFont(ThemeConfig.FONT_MENU_NAME);
+        emptyTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
+        JLabel emptySub = new JLabel("<html><center>Pilih menu Kopi Kenangan dari katalog<br>untuk memulai transaksi.</center></html>");
+        emptySub.setFont(ThemeConfig.FONT_META);
+        emptySub.setForeground(ThemeConfig.TEXT_SECONDARY);
+        emptyState.add(emptyIcon);
+        emptyState.add(emptyTitle, "gapy 6");
+        emptyState.add(emptySub, "gapy 2");
+
+        itemsListPanel = new JPanel();
+        itemsListPanel.setLayout(new BoxLayout(itemsListPanel, BoxLayout.Y_AXIS));
+        itemsListPanel.setOpaque(false);
+
+        JScrollPane scroll = new JScrollPane(itemsListPanel);
+        scroll.setBorder(null);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getVerticalScrollBar().setUnitIncrement(14);
+
+        centerContainer.add(emptyState, CARD_EMPTY);
+        centerContainer.add(scroll, CARD_ITEMS);
+        add(centerContainer, BorderLayout.CENTER);
+    }
+
+    private void initBottomSummary() {
+        JPanel bottom = new JPanel(new MigLayout("wrap 1, insets 0, gapy 7, fillx", "[grow, fill]"));
+        bottom.setOpaque(false);
+
+        JPanel divider = new JPanel();
+        divider.setPreferredSize(new Dimension(10, 1));
+        divider.setBackground(ThemeConfig.BORDER_SOFT);
+        bottom.add(divider, "growx, height 1!");
+
+        lblItemCountVal = new JLabel("0 item");
+        lblTotalVal = new JLabel("Rp 0");
+
+        bottom.add(createSummaryRow("Total Item", lblItemCountVal, false));
+        bottom.add(createSummaryRow("Total Bayar", lblTotalVal, true));
+
+        // Pilihan Metode Pembayaran (Tunai | QRIS)
+        JPanel methodRow = new JPanel(new MigLayout("insets 4 0 0 0, gap 8, fillx", "[grow, fill][grow, fill]"));
+        methodRow.setOpaque(false);
+
+        btnTunai = new ThemeConfig.RoundedButton("Tunai", ThemeConfig.SECONDARY_TERRA, ThemeConfig.SECONDARY_TERRA_DARK, Color.WHITE, null, 10);
+        btnQris = new ThemeConfig.RoundedButton("QRIS", ThemeConfig.SURFACE, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, ThemeConfig.BORDER_SOFT, 10);
+        btnTunai.setPreferredSize(new Dimension(100, 34));
+        btnQris.setPreferredSize(new Dimension(100, 34));
+
+        btnTunai.addActionListener(e -> setPaymentMethod("Tunai"));
+        btnQris.addActionListener(e -> setPaymentMethod("QRIS"));
+
+        methodRow.add(btnTunai);
+        methodRow.add(btnQris);
+        bottom.add(methodRow);
+
+        // Detail Input Tunai / Info QRIS
+        paymentDetailCards = new CardLayout();
+        paymentDetailContainer = new JPanel(paymentDetailCards);
+        paymentDetailContainer.setOpaque(false);
+
+        JPanel tunaiBox = new JPanel(new MigLayout("wrap 1, insets 4 0 2 0, gapy 6, fillx", "[grow, fill]"));
+        tunaiBox.setOpaque(false);
+
+        JPanel cashInputRow = new JPanel(new BorderLayout(8, 0));
+        cashInputRow.setOpaque(false);
+        JLabel lblCash = new JLabel("Uang Bayar (Rp)");
+        lblCash.setFont(ThemeConfig.FONT_META_BOLD);
+        lblCash.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        txtUangDiterima = new JTextField();
+        txtUangDiterima.setFont(ThemeConfig.FONT_BODY_BOLD);
+        txtUangDiterima.setHorizontalAlignment(JTextField.RIGHT);
+        txtUangDiterima.setPreferredSize(new Dimension(120, 34));
+        txtUangDiterima.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Nominal tunai");
+        txtUangDiterima.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                updatePaymentState();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                updatePaymentState();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                updatePaymentState();
+            }
+        });
+        cashInputRow.add(lblCash, BorderLayout.WEST);
+        cashInputRow.add(txtUangDiterima, BorderLayout.CENTER);
+
+        JPanel quickRow = new JPanel(new MigLayout("insets 0, gap 6, fillx", "[grow, fill][grow, fill][grow, fill]"));
+        quickRow.setOpaque(false);
+        JButton chipExact = createQuickCashChip("Uang Pas");
+        chipExact.addActionListener(e -> txtUangDiterima.setText(String.valueOf(controller.getTotalBayar())));
+        JButton chip50 = createQuickCashChip("50.000");
+        chip50.addActionListener(e -> txtUangDiterima.setText("50000"));
+        JButton chip100 = createQuickCashChip("100.000");
+        chip100.addActionListener(e -> txtUangDiterima.setText("100000"));
+        quickRow.add(chipExact);
+        quickRow.add(chip50);
+        quickRow.add(chip100);
+
+        JPanel changeRow = new JPanel(new BorderLayout());
+        changeRow.setOpaque(false);
+        JLabel lblChangeTitle = new JLabel("Kembalian");
+        lblChangeTitle.setFont(ThemeConfig.FONT_META_BOLD);
+        lblChangeTitle.setForeground(ThemeConfig.TEXT_SECONDARY);
+        lblKembalianVal = new JLabel("Rp 0");
+        lblKembalianVal.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblKembalianVal.setForeground(ThemeConfig.SUCCESS);
+        changeRow.add(lblChangeTitle, BorderLayout.WEST);
+        changeRow.add(lblKembalianVal, BorderLayout.EAST);
+
+        tunaiBox.add(cashInputRow);
+        tunaiBox.add(quickRow);
+        tunaiBox.add(changeRow);
+
+        RoundedPanel qrisBox = new RoundedPanel(10, ThemeConfig.ACCENT_COBALT_SOFT, ThemeConfig.BORDER_SOFT, 1f);
+        qrisBox.setLayout(new BorderLayout());
+        qrisBox.setBorder(new EmptyBorder(10, 12, 10, 12));
+        JLabel lblQrisInfo = new JLabel("<html><b>QRIS:</b> Pencatatan transaksi non-tunai nominal pas (Kembalian Rp 0).</html>");
+        lblQrisInfo.setFont(ThemeConfig.FONT_META);
+        lblQrisInfo.setForeground(ThemeConfig.ACCENT_COBALT);
+        qrisBox.add(lblQrisInfo, BorderLayout.CENTER);
+
+        paymentDetailContainer.add(tunaiBox, "Tunai");
+        paymentDetailContainer.add(qrisBox, "QRIS");
+        bottom.add(paymentDetailContainer);
+
+        // Tombol Utama Bayar & Kirim ke Barista (F9)
+        btnBayar = new ThemeConfig.RoundedButton("", ThemeConfig.ACCENT_COBALT, ThemeConfig.ACCENT_COBALT_DARK, Color.WHITE, null, 12);
+        btnBayar.setLayout(new BorderLayout());
+        btnBayar.setPreferredSize(new Dimension(200, 44));
+        btnBayar.setBorder(new EmptyBorder(0, 14, 0, 12));
+
+        JLabel lblPayText = new JLabel("Bayar & Kirim ke Barista");
+        lblPayText.setFont(ThemeConfig.FONT_BUTTON);
+        lblPayText.setForeground(Color.WHITE);
+
+        RoundedPanel f9Pill = new RoundedPanel(6, new Color(255, 255, 255, 45), null, 0f);
+        f9Pill.setLayout(new FlowLayout(FlowLayout.CENTER, 6, 2));
+        JLabel lblPayBadge = new JLabel("F9");
+        lblPayBadge.setFont(ThemeConfig.FONT_META_BOLD);
+        lblPayBadge.setForeground(Color.WHITE);
+        f9Pill.add(lblPayBadge);
+
+        JPanel f9Wrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 10));
+        f9Wrap.setOpaque(false);
+        f9Wrap.add(f9Pill);
+
+        btnBayar.add(lblPayText, BorderLayout.CENTER);
+        btnBayar.add(f9Wrap, BorderLayout.EAST);
+        btnBayar.addActionListener(e -> triggerCheckout());
+
+        bottom.add(btnBayar, "gapy 4, height 44!");
+        add(bottom, BorderLayout.SOUTH);
+    }
+
+    private JButton createQuickCashChip(String text) {
+        ThemeConfig.RoundedButton btn = new ThemeConfig.RoundedButton(
+                text,
+                ThemeConfig.BG_CANVAS,
+                ThemeConfig.PRIMARY_SAND_HOVER,
+                ThemeConfig.TEXT_PRIMARY,
+                ThemeConfig.BORDER_SOFT,
+                8);
+        btn.setFont(ThemeConfig.FONT_META_BOLD);
+        btn.setBorder(new EmptyBorder(4, 6, 4, 6));
+        btn.setPreferredSize(new Dimension(60, 28));
+        return btn;
+    }
+
+    private JPanel createSummaryRow(String label, JLabel valueLabel, boolean isTotal) {
+        JPanel row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(isTotal ? ThemeConfig.FONT_SECTION : ThemeConfig.FONT_BODY);
+        lbl.setForeground(isTotal ? ThemeConfig.TEXT_PRIMARY : ThemeConfig.TEXT_SECONDARY);
+
+        valueLabel.setFont(isTotal ? ThemeConfig.FONT_TOTAL : ThemeConfig.FONT_BODY_BOLD);
+        valueLabel.setForeground(isTotal ? ThemeConfig.SECONDARY_TERRA : ThemeConfig.TEXT_PRIMARY);
+
+        row.add(lbl, BorderLayout.WEST);
+        row.add(valueLabel, BorderLayout.EAST);
+        return row;
+    }
+
+    private void setPaymentMethod(String method) {
+        this.selectedMethod = method;
+        boolean isTunai = "Tunai".equalsIgnoreCase(method);
+        if (isTunai) {
+            btnTunai.setColors(ThemeConfig.SECONDARY_TERRA, ThemeConfig.SECONDARY_TERRA_DARK, Color.WHITE, null);
+            btnQris.setColors(ThemeConfig.SURFACE, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, ThemeConfig.BORDER_SOFT);
+        } else {
+            btnQris.setColors(ThemeConfig.SECONDARY_TERRA, ThemeConfig.SECONDARY_TERRA_DARK, Color.WHITE, null);
+            btnTunai.setColors(ThemeConfig.SURFACE, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, ThemeConfig.BORDER_SOFT);
+        }
+        paymentDetailCards.show(paymentDetailContainer, isTunai ? "Tunai" : "QRIS");
+        updatePaymentState();
+    }
+
+    public void refreshCart() {
+        List<CartItem> items = controller.getCartItems();
+        int totalQty = controller.getTotalCartQty();
+        lblCountBadge.setText(String.valueOf(totalQty));
+        btnKosongkan.setVisible(!items.isEmpty());
+        lblInvoiceNo.setText("#" + controller.getNextPreviewInvoiceNumber());
+
+        itemsListPanel.removeAll();
+        if (items.isEmpty()) {
+            centerCards.show(centerContainer, CARD_EMPTY);
+        } else {
+            for (int i = 0; i < items.size(); i++) {
+                itemsListPanel.add(createCartItemRow(items.get(i), i));
+                itemsListPanel.add(Box.createVerticalStrut(8));
+            }
+            centerCards.show(centerContainer, CARD_ITEMS);
+        }
+        itemsListPanel.revalidate();
+        itemsListPanel.repaint();
+
+        lblItemCountVal.setText(totalQty + " item");
+        lblTotalVal.setText(ThemeConfig.formatRupiah(controller.getTotalBayar()));
+        updatePaymentState();
+    }
+
+    private JPanel createCartItemRow(CartItem item, int index) {
+        RoundedPanel row = new RoundedPanel(10, ThemeConfig.BG_CANVAS, ThemeConfig.BORDER_SOFT, 1f);
+        row.setLayout(new MigLayout("wrap 1, insets 10, gap 4, fillx", "[grow, fill]"));
+
+        // Baris 1: Nama Menu + Tombol Hapus ×
+        JPanel top = new JPanel(new BorderLayout(6, 0));
+        top.setOpaque(false);
+
+        JLabel lblName = new JLabel("<html><body style='width:175px;'>" + item.getMenuItem().getNamaMenu() + "</body></html>");
+        lblName.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblName.setForeground(ThemeConfig.TEXT_PRIMARY);
+
+        JButton btnRemove = new JButton("×");
+        btnRemove.setFont(ThemeConfig.fontBold(15));
+        btnRemove.setForeground(ThemeConfig.TEXT_SECONDARY);
+        btnRemove.setContentAreaFilled(false);
+        btnRemove.setBorderPainted(false);
+        btnRemove.setFocusPainted(false);
+        btnRemove.setBorder(new EmptyBorder(0, 4, 0, 4));
+        btnRemove.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btnRemove.addActionListener(e -> {
+            controller.removeItem(index);
+            refreshCart();
+            if (onCartChanged != null) {
+                onCartChanged.run();
+            }
+        });
+
+        top.add(lblName, BorderLayout.CENTER);
+        top.add(btnRemove, BorderLayout.EAST);
+        row.add(top);
+
+        // Baris 2: Ringkasan kustomisasi & catatan
+        JLabel lblVariant = new JLabel(item.getRingkasanKustomisasi());
+        lblVariant.setFont(ThemeConfig.FONT_META);
+        lblVariant.setForeground(ThemeConfig.TEXT_SECONDARY);
+        row.add(lblVariant);
+
+        if (item.getCatatan() != null && !item.getCatatan().isBlank()) {
+            JLabel lblNote = new JLabel("Catatan: " + item.getCatatan());
+            lblNote.setFont(ThemeConfig.FONT_META);
+            lblNote.setForeground(ThemeConfig.SECONDARY_TERRA);
+            row.add(lblNote);
+        }
+
+        // Baris 3: Stepper - qty + dan Subtotal Item
+        JPanel bottomRow = new JPanel(new BorderLayout());
+        bottomRow.setOpaque(false);
+
+        JPanel stepper = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        stepper.setOpaque(false);
+
+        JButton btnMin = ThemeConfig.createOutlineButton("-", 6);
+        btnMin.setPreferredSize(new Dimension(28, 26));
+        btnMin.setBorder(new EmptyBorder(0, 0, 0, 0));
+        btnMin.addActionListener(e -> {
+            controller.decrementOrRemoveItem(index);
+            refreshCart();
+            if (onCartChanged != null) {
+                onCartChanged.run();
+            }
+        });
+
+        JLabel lblQty = new JLabel(String.valueOf(item.getQty()), JLabel.CENTER);
+        lblQty.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblQty.setPreferredSize(new Dimension(24, 26));
+
+        JButton btnAdd = ThemeConfig.createOutlineButton("+", 6);
+        btnAdd.setPreferredSize(new Dimension(28, 26));
+        btnAdd.setBorder(new EmptyBorder(0, 0, 0, 0));
+        btnAdd.setEnabled(controller.getRemainingAvailableStock(item.getMenuItem()) > 0);
+        btnAdd.addActionListener(e -> {
+            controller.incrementItemQty(index);
+            refreshCart();
+            if (onCartChanged != null) {
+                onCartChanged.run();
+            }
+        });
+
+        stepper.add(btnMin);
+        stepper.add(lblQty);
+        stepper.add(btnAdd);
+
+        JLabel lblSub = new JLabel(ThemeConfig.formatRupiah(item.getSubtotal()));
+        lblSub.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblSub.setForeground(ThemeConfig.SECONDARY_TERRA);
+
+        bottomRow.add(stepper, BorderLayout.WEST);
+        bottomRow.add(lblSub, BorderLayout.EAST);
+        row.add(bottomRow, "gapy 4");
+
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height + 8));
+        return row;
+    }
+
+    private long parseCashInput() {
+        String raw = txtUangDiterima.getText().replaceAll("[^0-9]", "");
+        if (raw.isEmpty()) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException ex) {
+            return 0L;
+        }
+    }
+
+    private void updatePaymentState() {
+        boolean hasItems = !controller.getCartItems().isEmpty();
+        long total = controller.getTotalBayar();
+        boolean isTunai = "Tunai".equalsIgnoreCase(selectedMethod);
+
+        if (!hasItems) {
+            lblKembalianVal.setText("Rp 0");
+            lblKembalianVal.setForeground(ThemeConfig.TEXT_SECONDARY);
+            btnBayar.setEnabled(false);
+            return;
+        }
+
+        if (!isTunai) {
+            lblKembalianVal.setText("Rp 0");
+            lblKembalianVal.setForeground(ThemeConfig.SUCCESS);
+            btnBayar.setEnabled(!processingCheckout);
+            return;
+        }
+
+        long paid = parseCashInput();
+        if (paid == 0) {
+            lblKembalianVal.setText("Masukkan uang bayar");
+            lblKembalianVal.setForeground(ThemeConfig.TEXT_SECONDARY);
+            btnBayar.setEnabled(false);
+            return;
+        }
+
+        long diff = paid - total;
+        if (diff >= 0) {
+            lblKembalianVal.setText(ThemeConfig.formatRupiah(diff));
+            lblKembalianVal.setForeground(ThemeConfig.SUCCESS);
+            btnBayar.setEnabled(!processingCheckout);
+        } else {
+            lblKembalianVal.setText("Kurang " + ThemeConfig.formatRupiah(Math.abs(diff)));
+            lblKembalianVal.setForeground(ThemeConfig.DANGER);
+            btnBayar.setEnabled(false);
+        }
+    }
+
+    /**
+     * Dipanggil saat tombol Bayar & Kirim ke Barista atau shortcut F9 ditekan.
+     */
+    public void triggerCheckout() {
+        if (processingCheckout || controller.getCartItems().isEmpty()) {
+            return;
+        }
+
+        long total = controller.getTotalBayar();
+        long paid = total;
+
+        if ("Tunai".equalsIgnoreCase(selectedMethod)) {
+            paid = parseCashInput();
+            if (paid < total) {
+                JOptionPane.showMessageDialog(
+                        SwingUtilities.getWindowAncestor(this),
+                        "Uang bayar harus minimal sebesar Total Bayar (" + ThemeConfig.formatRupiah(total) + ").",
+                        "Pembayaran Tunai",
+                        JOptionPane.WARNING_MESSAGE);
+                txtUangDiterima.requestFocusInWindow();
+                return;
+            }
+        }
+
+        processingCheckout = true;
+        btnBayar.setEnabled(false);
+
+        controller.checkout(
+                selectedMethod,
+                paid,
+                savedTrx -> {
+                    processingCheckout = false;
+                    txtUangDiterima.setText("");
+                    refreshCart();
+                    if (onCartChanged != null) {
+                        onCartChanged.run();
+                    }
+                    if (onCheckoutSuccess != null) {
+                        onCheckoutSuccess.accept(savedTrx);
+                    }
+                    new StrukDialog(SwingUtilities.getWindowAncestor(this), savedTrx).setVisible(true);
+                },
+                err -> {
+                    processingCheckout = false;
+                    refreshCart();
+                    JOptionPane.showMessageDialog(
+                            SwingUtilities.getWindowAncestor(this),
+                            err,
+                            "Gagal Memproses Transaksi",
+                            JOptionPane.ERROR_MESSAGE);
+                });
+    }
+}

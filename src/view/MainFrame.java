@@ -1,0 +1,799 @@
+package view;
+
+import common.api.WebSocketClientHandler;
+import common.config.AppConfig;
+import common.session.UserSession;
+import common.theme.RoundedPanel;
+import common.theme.ThemeConfig;
+import controller.kasir.KasirController;
+import controller.kasir.TransaksiController;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.RoundRectangle2D;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.border.EmptyBorder;
+import model.auth.Role;
+import model.auth.User;
+import net.miginfocom.swing.MigLayout;
+import view.auth.LoginFrame;
+import view.barista.AntreanBaristaPanel;
+import view.barista.KetersediaanStokPanel;
+import view.kasir.RiwayatTransaksiPanel;
+import view.kasir.TerminalKasirPanel;
+import view.manager.DashboardManagerPanel;
+import view.manager.KelolaPenggunaPanel;
+import view.manager.LaporanPenjualanPanel;
+import view.manager.MasterMenuPanel;
+
+/**
+ * Frame Utama ComPOS (Composed Point of Sale) — Kopi Kenangan.
+ * Mengimplementasikan App Shell 3 Bagian menggunakan BorderLayout:
+ * 1) Sidebar Kiri (BorderLayout.WEST — semua menu dari 3 peran + footer anti-terpotong),
+ * 2) Wrapper Kanan (BorderLayout.CENTER) berisi TopHeaderBar (NORTH) & CardLayout (CENTER),
+ * 3) Responsivitas 3 breakpoint via ComponentAdapter.
+ */
+public class MainFrame extends JFrame {
+
+    public static boolean SHOW_ALL_SIDEBAR_PREVIEW = AppConfig.SHOW_ALL_SIDEBAR_PREVIEW;
+
+    public static final String CARD_TERMINAL_KASIR = "KASIR";
+    public static final String CARD_TRANSAKSI = "TRANSAKSI";
+    public static final String CARD_ANTREAN_BARISTA = "ANTREAN_BARISTA";
+    public static final String CARD_KETERSEDIAAN_STOK = "KETERSEDIAAN_STOK";
+    public static final String CARD_DASHBOARD = "DASHBOARD";
+    public static final String CARD_PRODUK_MENU = "PRODUK_MENU";
+    public static final String CARD_LAPORAN = "LAPORAN";
+    public static final String CARD_PENGGUNA = "PENGGUNA";
+
+    private static final Locale LOCALE_ID = Locale.forLanguageTag("id-ID");
+
+    private final KasirController kasirController = new KasirController();
+    private final TransaksiController transaksiController = new TransaksiController();
+
+    private JPanel sidebarContainer;
+    private JPanel rightWrapper;
+    private JPanel topHeaderBar;
+    private JPanel brandTextPanel;
+    private JLabel lblOutletInfo;
+    private JButton btnSwitchAccount;
+    private boolean compactSidebar = false;
+
+    private final Map<String, NavItem> navItems = new LinkedHashMap<>();
+    private final Map<Role, JLabel> sectionHeaders = new LinkedHashMap<>();
+    private String activeCardKey = CARD_TERMINAL_KASIR;
+
+    private JLabel lblBreadcrumb;
+    private JLabel lblSyncStatus;
+    private JLabel lblDate;
+    private ProfileChipPanel profileChip;
+    private AvatarCircle avatarCircle;
+    private JLabel lblUserName;
+    private RoleBadge roleBadge;
+
+    private CardLayout contentCardLayout;
+    private JPanel mainContentPanel;
+
+    private TerminalKasirPanel terminalKasirPanel;
+    private RiwayatTransaksiPanel riwayatTransaksiPanel;
+    private AntreanBaristaPanel antreanBaristaPanel;
+    private KetersediaanStokPanel ketersediaanStokPanel;
+    private DashboardManagerPanel dashboardManagerPanel;
+    private MasterMenuPanel masterMenuPanel;
+    private LaporanPenjualanPanel laporanPenjualanPanel;
+    private KelolaPenggunaPanel kelolaPenggunaPanel;
+
+    private final Consumer<Boolean> wsStatusListener = connected -> SwingUtilities.invokeLater(this::updateSyncIndicator);
+
+    public MainFrame() {
+        setTitle("ComPOS - Kopi Kenangan (3-Tier POS)");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setMinimumSize(new Dimension(640, 540));
+
+        // Pastikan tinggi jendela tidak melebihi area kerja layar (taskbar aman) pada 1280x720 / 1366x768
+        Rectangle maxBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int initialW = Math.min(1280, Math.max(960, maxBounds.width - 16));
+        int initialH = Math.min(720, Math.max(580, maxBounds.height - 16));
+        setSize(initialW, initialH);
+        setLocationRelativeTo(null);
+
+        initShellLayout();
+        applyRolePermissions(UserSession.getCurrentUser().getRole());
+        navigateTo(CARD_TERMINAL_KASIR);
+        bindResponsiveResize();
+
+        WebSocketClientHandler.getInstance().addStatusListener(wsStatusListener);
+        WebSocketClientHandler.getInstance().connectAsync();
+        updateSyncIndicator();
+        updateProfileChip();
+    }
+
+    private void initShellLayout() {
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(ThemeConfig.BG_CANVAS);
+
+        initSidebar();
+        initRightArea();
+
+        root.add(sidebarContainer, BorderLayout.WEST);
+        root.add(rightWrapper, BorderLayout.CENTER);
+        setContentPane(root);
+    }
+
+    private void initSidebar() {
+        sidebarContainer = new JPanel(new BorderLayout());
+        sidebarContainer.setBackground(ThemeConfig.SURFACE);
+        sidebarContainer.setPreferredSize(new Dimension(220, 0));
+        sidebarContainer.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeConfig.BORDER_SOFT));
+
+        // 1. Brand Header (Atas)
+        JPanel brandHeader = new JPanel(new BorderLayout(10, 0));
+        brandHeader.setBackground(ThemeConfig.SURFACE);
+        brandHeader.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT),
+                new EmptyBorder(10, 14, 10, 14)));
+
+        RoundedPanel logoBox = new RoundedPanel(10, ThemeConfig.PRIMARY_SAND_TINT, ThemeConfig.PRIMARY_SAND, 1f);
+        logoBox.setLayout(new BorderLayout());
+        logoBox.setPreferredSize(new Dimension(36, 36));
+        JLabel lblLogoIcon = new JLabel(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.BRAND_COFFEE, 21, ThemeConfig.SECONDARY_TERRA));
+        lblLogoIcon.setHorizontalAlignment(SwingConstants.CENTER);
+        logoBox.add(lblLogoIcon, BorderLayout.CENTER);
+
+        brandTextPanel = new JPanel(new MigLayout("wrap 1, insets 0, gap 0"));
+        brandTextPanel.setOpaque(false);
+        JLabel lblBrandTitle = new JLabel(AppConfig.APP_NAME);
+        lblBrandTitle.setFont(ThemeConfig.fontBold(17));
+        lblBrandTitle.setForeground(ThemeConfig.SECONDARY_TERRA);
+        JLabel lblBrandSub = new JLabel(AppConfig.APP_SUBTITLE);
+        lblBrandSub.setFont(ThemeConfig.FONT_META);
+        lblBrandSub.setForeground(ThemeConfig.TEXT_SECONDARY);
+        brandTextPanel.add(lblBrandTitle);
+        brandTextPanel.add(lblBrandSub);
+
+        brandHeader.add(logoBox, BorderLayout.WEST);
+        brandHeader.add(brandTextPanel, BorderLayout.CENTER);
+        sidebarContainer.add(brandHeader, BorderLayout.NORTH);
+
+        // 2. Navigasi Vertikal (dibungkus JScrollPane tanpa border agar footer tidak terpotong)
+        JPanel navListPanel = new JPanel();
+        navListPanel.setLayout(new BoxLayout(navListPanel, BoxLayout.Y_AXIS));
+        navListPanel.setBackground(ThemeConfig.SURFACE);
+        navListPanel.setBorder(new EmptyBorder(8, 12, 8, 12));
+
+        addSectionHeader(navListPanel, Role.KASIR, "KASIR");
+        addNavItem(navListPanel, CARD_TERMINAL_KASIR, "Terminal Kasir", ThemeConfig.IconKind.TERMINAL, Role.KASIR);
+        addNavItem(navListPanel, CARD_TRANSAKSI, "Transaksi", ThemeConfig.IconKind.TRANSAKSI, Role.KASIR);
+
+        addSectionHeader(navListPanel, Role.BARISTA, "BARISTA");
+        addNavItem(navListPanel, CARD_ANTREAN_BARISTA, "Antrean Barista", ThemeConfig.IconKind.BARISTA_QUEUE, Role.BARISTA);
+        addNavItem(navListPanel, CARD_KETERSEDIAAN_STOK, "Ketersediaan Stok", ThemeConfig.IconKind.STOCK, Role.BARISTA);
+
+        addSectionHeader(navListPanel, Role.MANAGER, "MANAGER");
+        addNavItem(navListPanel, CARD_DASHBOARD, "Dashboard", ThemeConfig.IconKind.DASHBOARD, Role.MANAGER);
+        addNavItem(navListPanel, CARD_PRODUK_MENU, "Produk & Menu", ThemeConfig.IconKind.MENU_MASTER, Role.MANAGER);
+        addNavItem(navListPanel, CARD_LAPORAN, "Laporan", ThemeConfig.IconKind.REPORT, Role.MANAGER);
+        addNavItem(navListPanel, CARD_PENGGUNA, "Pengguna", ThemeConfig.IconKind.USERS, Role.MANAGER);
+
+        navListPanel.add(Box.createVerticalGlue());
+
+        JScrollPane navScroll = new JScrollPane(navListPanel);
+        navScroll.setBorder(null);
+        navScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        navScroll.getVerticalScrollBar().setUnitIncrement(12);
+        navScroll.getViewport().setBackground(ThemeConfig.SURFACE);
+        sidebarContainer.add(navScroll, BorderLayout.CENTER);
+
+        // 3. Footer Sidebar (Bawah — selalu terlihat utuh)
+        JPanel footer = new JPanel(new MigLayout("wrap 1, insets 10 12 12 12, gapy 6, fillx", "[grow, fill]"));
+        footer.setBackground(ThemeConfig.SURFACE);
+        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeConfig.BORDER_SOFT));
+
+        lblOutletInfo = new JLabel(AppConfig.OUTLET_INFO);
+        lblOutletInfo.setFont(ThemeConfig.FONT_META);
+        lblOutletInfo.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        btnSwitchAccount = ThemeConfig.createOutlineButton("Ganti Akun / Login", 10);
+        btnSwitchAccount.setFont(ThemeConfig.FONT_META_BOLD);
+        btnSwitchAccount.setPreferredSize(new Dimension(180, 34));
+        btnSwitchAccount.addActionListener(e -> openLoginFrame());
+
+        footer.add(lblOutletInfo);
+        footer.add(btnSwitchAccount, "height 34!");
+        sidebarContainer.add(footer, BorderLayout.SOUTH);
+    }
+
+    private void addSectionHeader(JPanel container, Role role, String title) {
+        JLabel lbl = new JLabel(title);
+        lbl.setFont(ThemeConfig.fontBold(10));
+        lbl.setForeground(ThemeConfig.TEXT_SECONDARY);
+        lbl.setBorder(new EmptyBorder(6, 10, 3, 8));
+        lbl.setAlignmentX(LEFT_ALIGNMENT);
+        sectionHeaders.put(role, lbl);
+        container.add(lbl);
+    }
+
+    private void addNavItem(JPanel container, String key, String label, ThemeConfig.IconKind iconKind, Role ownerRole) {
+        NavItem item = new NavItem(key, label, iconKind, ownerRole);
+        item.addActionListener(e -> navigateTo(key));
+        navItems.put(key, item);
+        container.add(item);
+        container.add(Box.createVerticalStrut(3));
+    }
+
+    private void initRightArea() {
+        rightWrapper = new JPanel(new BorderLayout());
+        rightWrapper.setBackground(ThemeConfig.BG_CANVAS);
+
+        // Top Header Bar (~56px)
+        topHeaderBar = new JPanel(new BorderLayout(16, 0));
+        topHeaderBar.setBackground(ThemeConfig.SURFACE);
+        topHeaderBar.setPreferredSize(new Dimension(0, 56));
+        topHeaderBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT),
+                new EmptyBorder(0, 24, 0, 24)));
+
+        lblBreadcrumb = new JLabel("Ruang kerja  /  Terminal Kasir");
+        lblBreadcrumb.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblBreadcrumb.setForeground(ThemeConfig.TEXT_PRIMARY);
+        topHeaderBar.add(lblBreadcrumb, BorderLayout.WEST);
+
+        JPanel topRight = new JPanel(new MigLayout("insets 0, gapx 12, aligny center", "[][][][]", "[56!, center]"));
+        topRight.setOpaque(false);
+
+        lblSyncStatus = new JLabel("● Tersinkron");
+        lblSyncStatus.setFont(ThemeConfig.FONT_META_BOLD);
+
+        String formattedDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", LOCALE_ID));
+        lblDate = new JLabel(capitalizeFirst(formattedDate));
+        lblDate.setFont(ThemeConfig.FONT_META);
+        lblDate.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        // User Profile Chip (pill sejati 38px, klik untuk switch role preview / toggle RBAC / login)
+        profileChip = new ProfileChipPanel();
+        profileChip.setToolTipText("Klik untuk switch Role Preview, toggle RBAC, atau Login");
+
+        avatarCircle = new AvatarCircle("NS");
+
+        lblUserName = new JLabel("Neza Shendio Nugraha");
+        lblUserName.setFont(ThemeConfig.fontBold(13));
+        lblUserName.setForeground(ThemeConfig.TEXT_PRIMARY);
+
+        roleBadge = new RoleBadge("KASIR");
+
+        profileChip.add(avatarCircle);
+        profileChip.add(lblUserName);
+        profileChip.add(roleBadge);
+        profileChip.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                showProfileMenu(profileChip);
+            }
+        });
+
+        topRight.add(lblSyncStatus);
+        topRight.add(createVerticalDot());
+        topRight.add(lblDate);
+        topRight.add(profileChip);
+
+        topHeaderBar.add(topRight, BorderLayout.EAST);
+
+        // Center Content Area (CardLayout di dalam #FAF8F5)
+        contentCardLayout = new CardLayout();
+        mainContentPanel = new JPanel(contentCardLayout);
+        mainContentPanel.setBackground(ThemeConfig.BG_CANVAS);
+
+        riwayatTransaksiPanel = new RiwayatTransaksiPanel(transaksiController);
+        terminalKasirPanel = new TerminalKasirPanel(kasirController, trx -> riwayatTransaksiPanel.reloadData());
+        antreanBaristaPanel = new AntreanBaristaPanel();
+        ketersediaanStokPanel = new KetersediaanStokPanel();
+        dashboardManagerPanel = new DashboardManagerPanel();
+        masterMenuPanel = new MasterMenuPanel();
+        laporanPenjualanPanel = new LaporanPenjualanPanel();
+        kelolaPenggunaPanel = new KelolaPenggunaPanel();
+
+        mainContentPanel.add(terminalKasirPanel, CARD_TERMINAL_KASIR);
+        mainContentPanel.add(riwayatTransaksiPanel, CARD_TRANSAKSI);
+        mainContentPanel.add(antreanBaristaPanel, CARD_ANTREAN_BARISTA);
+        mainContentPanel.add(ketersediaanStokPanel, CARD_KETERSEDIAAN_STOK);
+        mainContentPanel.add(dashboardManagerPanel, CARD_DASHBOARD);
+        mainContentPanel.add(masterMenuPanel, CARD_PRODUK_MENU);
+        mainContentPanel.add(laporanPenjualanPanel, CARD_LAPORAN);
+        mainContentPanel.add(kelolaPenggunaPanel, CARD_PENGGUNA);
+
+        rightWrapper.add(topHeaderBar, BorderLayout.NORTH);
+        rightWrapper.add(mainContentPanel, BorderLayout.CENTER);
+    }
+
+    private JLabel createVerticalDot() {
+        JLabel sep = new JLabel("|");
+        sep.setFont(ThemeConfig.FONT_META);
+        sep.setForeground(ThemeConfig.BORDER_SOFT);
+        return sep;
+    }
+
+    private void showProfileMenu(JPanel anchor) {
+        JPopupMenu menu = new JPopupMenu();
+
+        JMenuItem header = new JMenuItem("Switch Role Preview:");
+        header.setEnabled(false);
+        menu.add(header);
+
+        for (Role r : Role.values()) {
+            JMenuItem roleItem = new JMenuItem("Gunakan Role " + r.getDisplayName());
+            roleItem.addActionListener(e -> {
+                UserSession.switchPreviewRole(r);
+                updateProfileChip();
+                applyRolePermissions(r);
+            });
+            menu.add(roleItem);
+        }
+
+        menu.addSeparator();
+
+        JCheckBoxMenuItem chkPreview = new JCheckBoxMenuItem("Tampilkan Semua Menu Sidebar", SHOW_ALL_SIDEBAR_PREVIEW);
+        chkPreview.addActionListener(e -> {
+            SHOW_ALL_SIDEBAR_PREVIEW = chkPreview.isSelected();
+            AppConfig.SHOW_ALL_SIDEBAR_PREVIEW = SHOW_ALL_SIDEBAR_PREVIEW;
+            applyRolePermissions(UserSession.getCurrentUser().getRole());
+        });
+        menu.add(chkPreview);
+
+        menu.addSeparator();
+
+        JMenuItem loginItem = new JMenuItem("Buka Form Login...");
+        loginItem.addActionListener(e -> openLoginFrame());
+        menu.add(loginItem);
+
+        menu.show(anchor, 0, anchor.getHeight() + 4);
+    }
+
+    /**
+     * Mengatur visibilitas menu sidebar sesuai peran (RBAC).
+     * Bila SHOW_ALL_SIDEBAR_PREVIEW = true, seluruh menu tetap tampil untuk demo Frame Utama.
+     */
+    public void applyRolePermissions(Role role) {
+        for (Map.Entry<Role, JLabel> entry : sectionHeaders.entrySet()) {
+            boolean showSection = SHOW_ALL_SIDEBAR_PREVIEW || entry.getKey() == role;
+            entry.getValue().setVisible(showSection && !compactSidebar);
+        }
+        for (NavItem item : navItems.values()) {
+            boolean allowed = SHOW_ALL_SIDEBAR_PREVIEW || item.getOwnerRole() == role;
+            item.setVisible(allowed);
+        }
+
+        NavItem activeItem = navItems.get(activeCardKey);
+        if (activeItem == null || !activeItem.isVisible()) {
+            for (NavItem candidate : navItems.values()) {
+                if (candidate.isVisible()) {
+                    navigateTo(candidate.getKey());
+                    break;
+                }
+            }
+        }
+        sidebarContainer.revalidate();
+        sidebarContainer.repaint();
+    }
+
+    public void navigateTo(String cardKey) {
+        NavItem target = navItems.get(cardKey);
+        if (target == null) {
+            return;
+        }
+        activeCardKey = cardKey;
+        contentCardLayout.show(mainContentPanel, cardKey);
+        lblBreadcrumb.setText("Ruang kerja  /  " + target.getLabelText());
+
+        for (NavItem item : navItems.values()) {
+            item.setActive(item.getKey().equals(cardKey));
+        }
+
+        if (CARD_TRANSAKSI.equals(cardKey)) {
+            riwayatTransaksiPanel.reloadData();
+        } else if (CARD_TERMINAL_KASIR.equals(cardKey)) {
+            terminalKasirPanel.renderCatalogCards();
+        }
+
+        mainContentPanel.revalidate();
+        mainContentPanel.repaint();
+    }
+
+    /**
+     * ComponentAdapter responsif pada MainFrame untuk menerapkan 3 breakpoint utama:
+     * 1) Desktop Lebar (width >= 1150px): Sidebar 230px penuh.
+     * 2) Layar Sedang (850px <= width < 1150px): Sidebar menyusut ke 190px.
+     * 3) Layar Kecil / Split-Screen (width < 850px): Sidebar berubah ke mode compact 72px (ikon saja).
+     */
+    private void bindResponsiveResize() {
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                applyResponsiveBreakpoints(getWidth());
+            }
+        });
+    }
+
+    public void applyResponsiveBreakpoints(int windowWidth) {
+        boolean shouldCompact = windowWidth < 850;
+        int sidebarWidth;
+        if (windowWidth >= 1150) {
+            sidebarWidth = 220;
+        } else if (windowWidth >= 850) {
+            sidebarWidth = 190;
+        } else {
+            sidebarWidth = 72;
+        }
+
+        sidebarContainer.setPreferredSize(new Dimension(sidebarWidth, 0));
+        if (compactSidebar != shouldCompact) {
+            compactSidebar = shouldCompact;
+            brandTextPanel.setVisible(!shouldCompact);
+            lblOutletInfo.setVisible(!shouldCompact);
+            btnSwitchAccount.setText(shouldCompact ? "Login" : "Ganti Akun / Login");
+            for (NavItem item : navItems.values()) {
+                item.setCompactMode(shouldCompact);
+            }
+            applyRolePermissions(UserSession.getCurrentUser().getRole());
+        }
+
+        terminalKasirPanel.applyResponsiveBreakpoint(windowWidth);
+        riwayatTransaksiPanel.applyResponsiveBreakpoint(windowWidth);
+        antreanBaristaPanel.applyResponsiveBreakpoint(windowWidth);
+        ketersediaanStokPanel.applyResponsiveBreakpoint(windowWidth);
+        dashboardManagerPanel.applyResponsiveBreakpoint(windowWidth);
+        masterMenuPanel.applyResponsiveBreakpoint(windowWidth);
+        laporanPenjualanPanel.applyResponsiveBreakpoint(windowWidth);
+        kelolaPenggunaPanel.applyResponsiveBreakpoint(windowWidth);
+
+        sidebarContainer.revalidate();
+        revalidate();
+    }
+
+    private void updateSyncIndicator() {
+        boolean wsConnected = WebSocketClientHandler.getInstance().isConnected();
+        lblSyncStatus.setText("● Tersinkron");
+        if (wsConnected) {
+            lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
+            lblSyncStatus.setToolTipText("Terhubung ke Realtime WebSocket Server (" + AppConfig.WS_SERVER_URL + ")");
+        } else {
+            lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
+            lblSyncStatus.setToolTipText("Mode data lokal aktif (" + (AppConfig.USE_MOCK_DATA ? "Mock Seed" : "Offline") + ")");
+        }
+    }
+
+    private void updateProfileChip() {
+        User user = UserSession.getCurrentUser();
+        avatarCircle.setInitials(user.getInitials());
+        lblUserName.setText(user.getNama());
+        roleBadge.setRoleText(user.getRole().getBadgeLabel());
+        profileChip.revalidate();
+        profileChip.repaint();
+    }
+
+    private void openLoginFrame() {
+        WebSocketClientHandler.getInstance().removeStatusListener(wsStatusListener);
+        LoginFrame login = new LoginFrame();
+        login.setVisible(true);
+        dispose();
+    }
+
+    private String capitalizeFirst(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
+    // ==================== GETTERS UNTUK VERIFIKASI OTOMATIS ====================
+
+    public JPanel getSidebarContainer() {
+        return sidebarContainer;
+    }
+
+    public JPanel getRightWrapper() {
+        return rightWrapper;
+    }
+
+    public JPanel getTopHeaderBar() {
+        return topHeaderBar;
+    }
+
+    public JButton getBtnSwitchAccount() {
+        return btnSwitchAccount;
+    }
+
+    public TerminalKasirPanel getTerminalKasirPanel() {
+        return terminalKasirPanel;
+    }
+
+    public String getActiveCardKey() {
+        return activeCardKey;
+    }
+
+    public String getBreadcrumbText() {
+        return lblBreadcrumb.getText();
+    }
+
+    public JPanel getProfileChip() {
+        return profileChip;
+    }
+
+    public String getAvatarInitialsText() {
+        return avatarCircle.getInitials();
+    }
+
+    public String getUserNameText() {
+        return lblUserName.getText();
+    }
+
+    public String getRoleBadgeText() {
+        return roleBadge.getRoleText();
+    }
+
+    /**
+     * Chip profil berbentuk pill sejati (tinggi 38px, arc = height - 2) dengan border lembut dan efek hover.
+     */
+    private static final class ProfileChipPanel extends JPanel {
+        private boolean hovered = false;
+
+        private ProfileChipPanel() {
+            super(new MigLayout("insets 5 6 5 10, gapx 8, aligny center", "[28!][][]", "[28!, center]"));
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hovered = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hovered = false;
+                    repaint();
+                }
+            });
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension d = super.getPreferredSize();
+            return new Dimension(d.width, 38);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension d = super.getMinimumSize();
+            return new Dimension(d.width, 38);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+                float w = getWidth() - 2f;
+                float h = getHeight() - 2f;
+                float arc = Math.max(0f, Math.min(w, h));
+                RoundRectangle2D.Float shape = new RoundRectangle2D.Float(1f, 1f, w, h, arc, arc);
+
+                g2.setColor(hovered ? ThemeConfig.PRIMARY_SAND_TINT : ThemeConfig.BG_CANVAS);
+                g2.fill(shape);
+
+                g2.setColor(ThemeConfig.BORDER_SOFT);
+                g2.setStroke(new BasicStroke(1.0f));
+                g2.draw(shape);
+            } finally {
+                g2.dispose();
+            }
+            super.paintComponent(g);
+        }
+    }
+
+    /**
+     * Avatar bulat tetap 28x28px dengan inisial tepat di tengah menggunakan FontMetrics.
+     */
+    private static final class AvatarCircle extends javax.swing.JComponent {
+        private String initials;
+
+        private AvatarCircle(String initials) {
+            this.initials = initials;
+            setPreferredSize(new Dimension(28, 28));
+            setMinimumSize(new Dimension(28, 28));
+            setMaximumSize(new Dimension(28, 28));
+        }
+
+        private void setInitials(String initials) {
+            this.initials = initials != null ? initials : "U";
+            repaint();
+        }
+
+        private String getInitials() {
+            return initials;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+                g2.setColor(ThemeConfig.SECONDARY_TERRA);
+                g2.fill(new Ellipse2D.Float(0f, 0f, 28f, 28f));
+
+                g2.setFont(ThemeConfig.fontBold(11));
+                g2.setColor(Color.WHITE);
+                FontMetrics fm = g2.getFontMetrics();
+                int x = (28 - fm.stringWidth(initials)) / 2;
+                int y = (28 - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(initials, x, y);
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    /**
+     * Badge peran rounded 8px (arc=10) dengan padding 3px 8px dan FontMetrics tepat di tengah.
+     */
+    private static final class RoleBadge extends javax.swing.JComponent {
+        private static final Color BADGE_BG = new Color(0xEB, 0xD5, 0xBE);
+        private String roleText;
+
+        private RoleBadge(String roleText) {
+            this.roleText = roleText;
+            setFont(ThemeConfig.fontBold(11));
+        }
+
+        private void setRoleText(String roleText) {
+            this.roleText = roleText != null ? roleText : "";
+            revalidate();
+            repaint();
+        }
+
+        private String getRoleText() {
+            return roleText;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            FontMetrics fm = getFontMetrics(getFont());
+            int w = fm.stringWidth(roleText) + 16; // padding kiri 8 + kanan 8
+            int h = fm.getHeight() + 6;            // padding atas 3 + bawah 3
+            return new Dimension(w, h);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+                float w = getWidth() - 1f;
+                float h = getHeight() - 1f;
+                g2.setColor(BADGE_BG);
+                g2.fill(new RoundRectangle2D.Float(0.5f, 0.5f, w, h, 10f, 10f));
+
+                g2.setFont(getFont());
+                g2.setColor(ThemeConfig.SECONDARY_TERRA);
+                FontMetrics fm = g2.getFontMetrics();
+                int x = (getWidth() - fm.stringWidth(roleText)) / 2;
+                int y = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(roleText, x, y);
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    /**
+     * Item navigasi sidebar bergaya pill rounded 10px dengan dukungan mode compact (ikon saja).
+     */
+    private static final class NavItem extends ThemeConfig.RoundedButton {
+        private final String key;
+        private final String labelText;
+        private final ThemeConfig.IconKind iconKind;
+        private final Role ownerRole;
+        private boolean active;
+        private boolean compact;
+
+        private NavItem(String key, String labelText, ThemeConfig.IconKind iconKind, Role ownerRole) {
+            super(labelText, ThemeConfig.SURFACE, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, null, 10);
+            this.key = key;
+            this.labelText = labelText;
+            this.iconKind = iconKind;
+            this.ownerRole = ownerRole;
+
+            setFont(ThemeConfig.FONT_BUTTON);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setIconTextGap(10);
+            setAlignmentX(LEFT_ALIGNMENT);
+            setBorder(new EmptyBorder(7, 12, 7, 12));
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+            setToolTipText(labelText + " (" + ownerRole.getDisplayName() + ")");
+            updateVisuals();
+        }
+
+        private String getKey() {
+            return key;
+        }
+
+        private String getLabelText() {
+            return labelText;
+        }
+
+        private Role getOwnerRole() {
+            return ownerRole;
+        }
+
+        private void setActive(boolean active) {
+            this.active = active;
+            updateVisuals();
+        }
+
+        private void setCompactMode(boolean compact) {
+            this.compact = compact;
+            setText(compact ? "" : labelText);
+            setHorizontalAlignment(compact ? SwingConstants.CENTER : SwingConstants.LEFT);
+            setBorder(compact ? new EmptyBorder(7, 0, 7, 0) : new EmptyBorder(7, 12, 7, 12));
+            updateVisuals();
+        }
+
+        private void updateVisuals() {
+            if (active) {
+                setColors(ThemeConfig.SECONDARY_TERRA, ThemeConfig.SECONDARY_TERRA_DARK, Color.WHITE, null);
+                setIcon(ThemeConfig.createVectorIcon(iconKind, 17, Color.WHITE));
+            } else {
+                setColors(ThemeConfig.SURFACE, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, null);
+                setIcon(ThemeConfig.createVectorIcon(iconKind, 17, ThemeConfig.TEXT_SECONDARY));
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(compact ? 48 : 196, 36);
+        }
+    }
+}
