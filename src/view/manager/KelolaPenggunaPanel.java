@@ -5,10 +5,18 @@ import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.manager.ManagerController;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.Window;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -21,20 +29,27 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import model.manager.KaryawanAccount;
 import net.miginfocom.swing.MigLayout;
 
 public class KelolaPenggunaPanel extends JPanel {
 
+    private static final String[] ROLE_FILTERS = {"Semua", "KASIR", "BARISTA", "MANAGER"};
+
     private final ManagerController controller = new ManagerController();
     private List<KaryawanAccount> currentUsers = new ArrayList<>();
+    private final Map<String, JButton> roleFilterButtons = new LinkedHashMap<>();
 
     private JLabel lblTitle;
     private JTextField txtSearch;
-    private JComboBox<String> cmbRoleFilter;
+    private String selectedRoleFilter = "Semua";
     private DefaultTableModel tableModel;
     private JTable tblUsers;
 
@@ -76,17 +91,39 @@ public class KelolaPenggunaPanel extends JPanel {
 
     private void initToolbar() {
         RoundedPanel bar = new RoundedPanel(12, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
-        bar.setLayout(new MigLayout("insets 10 14 10 14, gap 10, fillx", "[grow, fill][160!][][][]", "[]"));
+        bar.setLayout(new MigLayout("insets 10 14 10 14, gap 10, fillx", "[grow, fill][][][]", "[]"));
 
         txtSearch = new JTextField();
         txtSearch.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Cari nama lengkap atau username...");
         txtSearch.addActionListener(e -> reloadData());
+        txtSearch.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                reloadData();
+            }
 
-        cmbRoleFilter = new JComboBox<>(new String[]{"Semua", "KASIR", "BARISTA", "MANAGER"});
-        cmbRoleFilter.addActionListener(e -> reloadData());
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                reloadData();
+            }
 
-        JButton btnCari = ThemeConfig.createOutlineButton("Cari", 8);
-        btnCari.addActionListener(e -> reloadData());
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                reloadData();
+            }
+        });
+
+        JPanel roleButtonsPanel = new JPanel(new MigLayout("insets 0, gap 6"));
+        roleButtonsPanel.setOpaque(false);
+        for (String role : ROLE_FILTERS) {
+            JButton btnRole = new JButton(role);
+            btnRole.setFocusPainted(false);
+            btnRole.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            btnRole.addActionListener(e -> selectRoleFilter(role));
+            roleFilterButtons.put(role, btnRole);
+            roleButtonsPanel.add(btnRole, "height 36!");
+        }
+        updateRoleFilterStyles();
 
         JButton btnEdit = ThemeConfig.createTerracottaButton("Edit Akun", 8);
         btnEdit.addActionListener(e -> {
@@ -96,16 +133,70 @@ public class KelolaPenggunaPanel extends JPanel {
             }
         });
 
-        JButton btnHapus = ThemeConfig.createRoundedButton(
-                "Hapus", ThemeConfig.DANGER_SOFT, ThemeConfig.DANGER, ThemeConfig.DANGER, ThemeConfig.DANGER, 8);
+        JButton btnHapus = createDangerButton("Hapus", 8, btnEdit);
         btnHapus.addActionListener(e -> deleteSelectedUser());
 
-        bar.add(txtSearch, "height 36!");
-        bar.add(cmbRoleFilter, "height 36!");
-        bar.add(btnCari, "height 36!");
-        bar.add(btnEdit, "height 36!");
-        bar.add(btnHapus, "height 36!");
+        bar.add(txtSearch, "growx");
+        bar.add(roleButtonsPanel);
+        bar.add(btnEdit);
+        bar.add(btnHapus);
         add(bar, "growx");
+    }
+
+    private void selectRoleFilter(String role) {
+        selectedRoleFilter = role;
+        updateRoleFilterStyles();
+        reloadData();
+    }
+
+    private void updateRoleFilterStyles() {
+        for (Map.Entry<String, JButton> entry : roleFilterButtons.entrySet()) {
+            boolean active = entry.getKey().equalsIgnoreCase(selectedRoleFilter);
+            JButton btn = entry.getValue();
+            btn.setOpaque(true);
+            if (active) {
+                btn.setBackground(ThemeConfig.ACCENT_COBALT);
+                btn.setForeground(Color.WHITE);
+                btn.putClientProperty(FlatClientProperties.STYLE, "arc: 8; borderWidth: 0");
+            } else {
+                btn.setBackground(ThemeConfig.SURFACE);
+                btn.setForeground(ThemeConfig.TEXT_PRIMARY);
+                btn.putClientProperty(FlatClientProperties.STYLE, "arc: 8; borderWidth: 1; borderColor: #D6DEE8");
+            }
+            btn.repaint();
+        }
+    }
+
+    private JButton createDangerButton(String text, int radius, JButton referenceButton) {
+        Color normalBg = new Color(220, 38, 38);
+        Color hoverBg = new Color(185, 28, 28);
+        JButton btn = new JButton(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(getModel().isRollover() ? hoverBg : normalBg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), radius, radius);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        btn.setForeground(Color.WHITE);
+        btn.setFocusPainted(false);
+        btn.setBorderPainted(false);
+        btn.setContentAreaFilled(false);
+        btn.setOpaque(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        if (referenceButton != null) {
+            btn.setFont(referenceButton.getFont());
+            btn.setMargin(referenceButton.getMargin());
+            btn.putClientProperty(FlatClientProperties.STYLE, referenceButton.getClientProperty(FlatClientProperties.STYLE));
+            Dimension refPref = referenceButton.getPreferredSize();
+            if (refPref != null && refPref.height > 0) {
+                btn.setPreferredSize(new Dimension(Math.max(refPref.width, btn.getPreferredSize().width), refPref.height));
+            }
+        }
+        return btn;
     }
 
     private void initTableCard() {
@@ -124,6 +215,7 @@ public class KelolaPenggunaPanel extends JPanel {
         tblUsers = new JTable(tableModel);
         tblUsers.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tblUsers.setFillsViewportHeight(true);
+        applyAccountStatusRenderer();
 
         JScrollPane scroll = new JScrollPane(tblUsers);
         scroll.setBorder(null);
@@ -131,8 +223,31 @@ public class KelolaPenggunaPanel extends JPanel {
         add(card, "grow");
     }
 
+    private void applyAccountStatusRenderer() {
+        tblUsers.getColumnModel().getColumn(4).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(
+                    JTable tbl, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+                Component c = super.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
+                String status = value == null ? "" : value.toString().trim().toLowerCase();
+                setHorizontalAlignment(SwingConstants.CENTER);
+
+                if (!isSelected) {
+                    if ("aktif".equals(status)) {
+                        c.setBackground(new Color(220, 252, 231));
+                        c.setForeground(new Color(22, 101, 52));
+                    } else {
+                        c.setBackground(new Color(254, 226, 226));
+                        c.setForeground(new Color(153, 27, 27));
+                    }
+                }
+                return c;
+            }
+        });
+    }
+
     public void reloadData() {
-        String role = (String) cmbRoleFilter.getSelectedItem();
+        String role = selectedRoleFilter;
         String kw = txtSearch.getText();
         controller.loadUsers(
                 role,

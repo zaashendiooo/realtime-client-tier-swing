@@ -13,7 +13,6 @@ import java.awt.RenderingHints;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Collections;
 import java.util.List;
-import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -63,18 +62,13 @@ public class DashboardManagerPanel extends JPanel {
         lblTitle.setFont(ThemeConfig.FONT_TITLE);
         lblTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
 
-        JLabel lblSub = new JLabel("Ringkasan performa penjualan Kopi Kenangan, tren per jam, dan transaksi terkini.");
+        JLabel lblSub = new JLabel("Ringkasan performa penjualan Kopi Kenangan, tren per jam, dan transaksi terkini secara real-time.");
         lblSub.setFont(ThemeConfig.FONT_SUBTITLE);
         lblSub.setForeground(ThemeConfig.TEXT_SECONDARY);
 
         left.add(lblTitle);
         left.add(lblSub);
-
-        JButton btnRefresh = ThemeConfig.createOutlineButton("Muat Ulang Data", 10);
-        btnRefresh.addActionListener(e -> reloadData());
-
         header.add(left, BorderLayout.WEST);
-        header.add(btnRefresh, BorderLayout.EAST);
         add(header, "growx");
     }
 

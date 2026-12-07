@@ -58,6 +58,8 @@ import view.manager.DashboardManagerPanel;
 import view.manager.KelolaPenggunaPanel;
 import view.manager.LaporanPenjualanPanel;
 import view.manager.MasterMenuPanel;
+// import model.RealtimeEvent; // atau package tempat RealtimeEvent berada
+import model.kasir.Transaksi;     // atau package tempat Transaksi berada
 
 /**
  * Frame Utama ComPOS (Composed Point of Sale) — Kopi Kenangan.
@@ -554,6 +556,50 @@ public class MainFrame extends JFrame {
         profileChip.revalidate();
         profileChip.repaint();
     }
+
+    // private void handleRealtimeEvent(RealtimeEvent event) {
+    //     if (event == null) {
+    //         return;
+    //     }
+    //     String ev = event.getEvent();
+    //     if (ev.isBlank()) {
+    //         return;
+    //     }
+
+    //     Transaksi trx = ("TRANSAKSI_BARU".equalsIgnoreCase(ev) || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev))
+    //             ? event.getDataAs(Transaksi.class)
+    //             : null;
+
+    //     if ("TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)) {
+    //         Transaksi deletedStub = event.getDataAs(Transaksi.class);
+    //         if (deletedStub != null && deletedStub.getNoNota() != null) {
+    //             trx = deletedStub;
+    //         }
+    //     }
+
+    //     if ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
+    //             || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
+    //             || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)
+    //             || "MENU_DIPERBARUI".equalsIgnoreCase(ev)
+    //             || "MENU_UPDATED".equalsIgnoreCase(ev)
+    //             || "STOK_DIPERBARUI".equalsIgnoreCase(ev)
+    //             || "STOK_UPDATED".equalsIgnoreCase(ev)) {
+    //         if (!AppConfig.USE_MOCK_DATA) {
+    //             terminalKasirPanel.loadCatalogData();
+    //             if (CARD_TRANSAKSI.equals(activeCardKey)) {
+    //                 riwayatTransaksiPanel.reloadData();
+    //             }
+    //             laporanPenjualanPanel.reloadReportSilently();
+    //             masterMenuPanel.reloadData();
+    //         }
+    //         antreanBaristaPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+    //         dashboardManagerPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+    //     } else if ("USER_UPDATED".equalsIgnoreCase(ev) || "USER_DIPERBARUI".equalsIgnoreCase(ev)) {
+    //         if (!AppConfig.USE_MOCK_DATA) {
+    //             kelolaPenggunaPanel.reloadData();
+    //         }
+    //     }
+    // }
 
     private void openLoginFrame() {
         WebSocketClientHandler.getInstance().removeStatusListener(wsStatusListener);
