@@ -7,12 +7,12 @@ import javax.swing.table.AbstractTableModel;
 import model.kasir.Transaksi;
 
 /**
- * AbstractTableModel untuk menampilkan daftar riwayat transaksi di JTable.
+ * AbstractTableModel untuk menampilkan daftar riwayat transaksi (8 kolom) di JTable.
  */
 public class TransaksiTableModel extends AbstractTableModel {
 
     private static final String[] COLUMNS = {
-            "Nomor Nota", "Waktu (WIB)", "Kasir", "Metode", "Status", "Total", "Aksi"
+            "Nomor Nota", "Waktu (WIB)", "Customer", "Kasir", "Metode", "Status", "Total", "Aksi"
     };
 
     private final List<Transaksi> rows = new ArrayList<>();
@@ -56,14 +56,16 @@ public class TransaksiTableModel extends AbstractTableModel {
             case 1:
                 return trx.getWaktuFormatted();
             case 2:
-                return trx.getNamaKasir();
+                return trx.getNamaPelanggan();
             case 3:
-                return trx.getMetodePembayaran();
+                return trx.getNamaKasir();
             case 4:
-                return trx.getStatus();
+                return trx.getMetodePembayaran();
             case 5:
-                return ThemeConfig.formatRupiah(trx.getTotalBayar());
+                return trx.getStatus();
             case 6:
+                return ThemeConfig.formatRupiah(trx.getTotalBayar());
+            case 7:
                 return "Struk";
             default:
                 return "";

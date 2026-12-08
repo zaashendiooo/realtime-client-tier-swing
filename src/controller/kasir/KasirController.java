@@ -235,6 +235,15 @@ public class KasirController {
             long uangDiterima,
             Consumer<Transaksi> onSuccess,
             Consumer<String> onError) {
+        checkout(metodePembayaran, uangDiterima, "Pelanggan Umum", onSuccess, onError);
+    }
+
+    public void checkout(
+            String metodePembayaran,
+            long uangDiterima,
+            String namaPelanggan,
+            Consumer<Transaksi> onSuccess,
+            Consumer<String> onError) {
         if (cartItems.isEmpty()) {
             if (onError != null) {
                 onError.accept("Keranjang belanja masih kosong.");
@@ -262,7 +271,7 @@ public class KasirController {
             changeAmount = 0;
         }
 
-        Transaksi transaksi = buildTransaksi(metodePembayaran, subtotal, pajak, total, paidAmount, changeAmount);
+        Transaksi transaksi = buildTransaksi(metodePembayaran, namaPelanggan, subtotal, pajak, total, paidAmount, changeAmount);
         List<CartItem> snapshot = new ArrayList<>(cartItems);
 
         SaveTransaksiWorker worker = new SaveTransaksiWorker(
@@ -287,6 +296,10 @@ public class KasirController {
     }
 
     public Transaksi checkoutSyncForTest(String metodePembayaran, long uangDiterima) throws Exception {
+        return checkoutSyncForTest(metodePembayaran, uangDiterima, "Pelanggan Umum");
+    }
+
+    public Transaksi checkoutSyncForTest(String metodePembayaran, long uangDiterima, String namaPelanggan) throws Exception {
         if (cartItems.isEmpty()) {
             throw new IllegalStateException("Keranjang kosong");
         }
@@ -298,7 +311,7 @@ public class KasirController {
         if (paid < total) {
             throw new IllegalArgumentException("Pembayaran kurang");
         }
-        Transaksi trx = buildTransaksi(metodePembayaran, subtotal, pajak, total, paid, change);
+        Transaksi trx = buildTransaksi(metodePembayaran, namaPelanggan, subtotal, pajak, total, paid, change);
         List<CartItem> snapshot = new ArrayList<>(cartItems);
         menuApiClient.deductStock(snapshot);
         Transaksi saved = transaksiApiClient.saveTransaksi(trx);
@@ -309,6 +322,7 @@ public class KasirController {
 
     private Transaksi buildTransaksi(
             String metodePembayaran,
+            String namaPelanggan,
             long subtotal,
             long pajak,
             long total,
@@ -341,7 +355,19 @@ public class KasirController {
                 "Diproses",
                 details);
         trx.setUsernameKasir(UserSession.getCurrentUser().getUsername());
+        trx.setNamaPelanggan(normalizeNamaPelanggan(namaPelanggan));
         return trx;
+    }
+
+    private static String normalizeNamaPelanggan(String raw) {
+        if (raw == null) {
+            return "Pelanggan Umum";
+        }
+        String cleaned = raw.trim();
+        if (cleaned.isEmpty()) {
+            return "Pelanggan Umum";
+        }
+        return cleaned.length() > 100 ? cleaned.substring(0, 100) : cleaned;
     }
 
     private void applyLocalStockDeduction(List<CartItem> snapshot) {

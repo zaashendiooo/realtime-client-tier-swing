@@ -88,7 +88,9 @@ public class StrukDialog extends JDialog {
         int receiptPixelWidth = Math.max(
                 fm.charWidth('=') * RECEIPT_CHAR_WIDTH + 8,
                 txtReceipt.getPreferredSize().width + 4);
-        int receiptHeight = Math.min(420, Math.max(250, txtReceipt.getPreferredSize().height + 6));
+        int prefHeight = txtReceipt.getPreferredSize().height;
+        int receiptHeight = Math.min(480, Math.max(250, prefHeight + 12));
+        int scrollBarReserve = prefHeight + 12 > 480 ? 14 : 4;
 
         JPanel receiptHolder = new JPanel(new GridBagLayout());
         receiptHolder.setBackground(ThemeConfig.SURFACE);
@@ -105,7 +107,7 @@ public class StrukDialog extends JDialog {
         scroll.getViewport().setBackground(ThemeConfig.SURFACE);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(12);
-        scroll.setPreferredSize(new Dimension(receiptPixelWidth + 4, receiptHeight));
+        scroll.setPreferredSize(new Dimension(receiptPixelWidth + scrollBarReserve + 8, receiptHeight));
 
         paperCard.add(scroll, BorderLayout.CENTER);
         add(paperCard, "grow");
@@ -192,6 +194,7 @@ public class StrukDialog extends JDialog {
         sb.append(String.format("%-11s: %s%n", "No. Nota", transaksi.getNoNota()));
         sb.append(String.format("%-11s: %s WIB%n", "Waktu", transaksi.getWaktuFormatted()));
         sb.append(String.format("%-11s: %s%n", "Kasir", transaksi.getNamaKasir()));
+        sb.append(String.format("%-11s: %s%n", "Customer", transaksi.getNamaPelanggan()));
         sb.append(String.format("%-11s: %s%n", "Metode", transaksi.getMetodePembayaran()));
         sb.append(dash).append('\n');
 
