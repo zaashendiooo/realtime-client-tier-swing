@@ -32,6 +32,21 @@ public class TransaksiTableModel extends AbstractTableModel {
         return null;
     }
 
+    public boolean updateStatusByNoNota(String noNota, String newStatus) {
+        if (noNota == null || noNota.isBlank() || newStatus == null || newStatus.isBlank()) {
+            return false;
+        }
+        for (int i = 0; i < rows.size(); i++) {
+            Transaksi trx = rows.get(i);
+            if (noNota.equalsIgnoreCase(trx.getNoNota())) {
+                trx.setStatus(newStatus);
+                fireTableCellUpdated(i, 5);
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public int getRowCount() {
         return rows.size();

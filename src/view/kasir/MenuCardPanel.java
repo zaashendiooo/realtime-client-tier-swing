@@ -58,7 +58,7 @@ public class MenuCardPanel extends RoundedPanel {
     }
 
     private void initComponents() {
-        boolean inStock = availableStock > 0;
+        boolean inStock = menuItem.isActive() && availableStock > 0;
 
         // 1. Bagian Atas — Area Visual (#F4ECE4, rounded 10px, tinggi tetap 98px)
         artPanel = new RoundedPanel(10, ThemeConfig.PRIMARY_SAND_TINT, null, 0f);
@@ -71,7 +71,9 @@ public class MenuCardPanel extends RoundedPanel {
 
         Color stockBg = inStock ? ThemeConfig.PRIMARY_SAND : ThemeConfig.DANGER;
         Color stockFg = inStock ? ThemeConfig.TEXT_PRIMARY : Color.WHITE;
-        String stockText = inStock ? ("Stok " + availableStock) : "Stok 0";
+        String stockText = !menuItem.isActive()
+                ? "Habis"
+                : (availableStock > 0 ? ("Stok " + availableStock) : "Stok 0");
 
         RoundedPanel stockBadge = new RoundedPanel(8, stockBg, null, 0f);
         stockBadge.setLayout(new BorderLayout());
@@ -148,7 +150,7 @@ public class MenuCardPanel extends RoundedPanel {
     }
 
     private void bindInteractions() {
-        if (availableStock <= 0) {
+        if (!menuItem.isActive() || availableStock <= 0) {
             return;
         }
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -173,7 +175,7 @@ public class MenuCardPanel extends RoundedPanel {
     }
 
     private void triggerSelect() {
-        if (availableStock > 0 && onSelect != null) {
+        if (menuItem.isActive() && availableStock > 0 && onSelect != null) {
             onSelect.accept(menuItem);
         }
     }

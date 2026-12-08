@@ -185,7 +185,7 @@ public final class ComPosApp {
                     americano.getHargaRegular(),
                     20000L,
                     20000L - americano.getHargaRegular(),
-                    "Diproses",
+                    "Menunggu",
                     Collections.singletonList(detail));
             trx.setUsernameKasir("kasir");
 
@@ -263,7 +263,7 @@ public final class ComPosApp {
                 sampleAmericano.getHargaRegular(),
                 20000L,
                 20000L - sampleAmericano.getHargaRegular(),
-                "Diproses",
+                "Menunggu",
                 Collections.singletonList(new DetailTransaksi(
                         sampleAmericano.getKodeMenu(),
                         sampleAmericano.getNamaMenu(),
@@ -407,7 +407,7 @@ public final class ComPosApp {
         }
 
         Transaksi trxTunai = kasir.checkoutSyncForTest("Tunai", 50000L);
-        if (trxTunai.getKembalian() != 3000L || !"Diproses".equals(trxTunai.getStatus())) {
+        if (trxTunai.getKembalian() != 3000L || !"Menunggu".equals(trxTunai.getStatus())) {
             throw new AssertionError("Tunai checkout mismatch");
         }
         if (caramel.getStok() != caramelStock - 1 || roti.getStok() != rotiStock - 1) {

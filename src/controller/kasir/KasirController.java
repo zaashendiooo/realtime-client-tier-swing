@@ -136,13 +136,44 @@ public class KasirController {
             return 0;
         }
         int latestStock = menu.getStok();
+        boolean latestActive = menu.isActive();
         for (MenuItem m : masterMenus) {
             if (m.getId().equals(menu.getId())) {
                 latestStock = m.getStok();
+                latestActive = m.isActive();
                 break;
             }
         }
+        if (!latestActive) {
+            return 0;
+        }
         return Math.max(0, latestStock - getCartQtyForMenu(menu.getId()));
+    }
+
+    /**
+     * Memperbarui stok dan status aktif menu di memori secara instan saat event WebSocket diterima.
+     */
+    public boolean applyRealtimeMenuStockUpdate(String menuId, Integer stok, Boolean active) {
+        if (menuId == null || menuId.isBlank()) {
+            return false;
+        }
+        boolean updated = false;
+        for (MenuItem m : masterMenus) {
+            if (menuId.equals(m.getId())) {
+                if (stok != null) {
+                    m.setStok(Math.max(0, stok));
+                }
+                if (active != null) {
+                    m.setActive(active);
+                }
+                updated = true;
+                break;
+            }
+        }
+        if (updated) {
+            syncCartMenuReferences();
+        }
+        return updated;
     }
 
     public List<CartItem> getCartItems() {
@@ -352,7 +383,7 @@ public class KasirController {
                 total,
                 paidAmount,
                 changeAmount,
-                "Diproses",
+                "Menunggu",
                 details);
         trx.setUsernameKasir(UserSession.getCurrentUser().getUsername());
         trx.setNamaPelanggan(normalizeNamaPelanggan(namaPelanggan));

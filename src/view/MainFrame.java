@@ -1,11 +1,13 @@
 package view;
 
+import com.google.gson.JsonObject;
 import common.api.RealtimeEvent;
 import common.api.WebSocketClientHandler;
 import common.config.AppConfig;
 import common.session.UserSession;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
+import controller.barista.BaristaController;
 import controller.kasir.KasirController;
 import controller.kasir.TransaksiController;
 import java.awt.BasicStroke;
@@ -87,6 +89,7 @@ public class MainFrame extends JFrame {
 
     private final KasirController kasirController = new KasirController();
     private final TransaksiController transaksiController = new TransaksiController();
+    private final BaristaController baristaController = new BaristaController();
 
     private JPanel sidebarContainer;
     private JPanel rightWrapper;
@@ -297,11 +300,28 @@ public class MainFrame extends JFrame {
                     if (!WebSocketClientHandler.getInstance().isConnected()) {
                         WebSocketClientHandler.getInstance().reconnectNow();
                     }
-                    if (UserSession.getCurrentUser().getRole() == Role.KASIR) {
+                    Role activeRole = UserSession.getCurrentUser().getRole();
+                    if (activeRole == Role.KASIR) {
                         if (CARD_TRANSAKSI.equals(activeCardKey)) {
                             riwayatTransaksiPanel.reloadData();
                         } else {
                             terminalKasirPanel.loadCatalogData();
+                        }
+                    } else if (activeRole == Role.BARISTA) {
+                        if (CARD_KETERSEDIAAN_STOK.equals(activeCardKey)) {
+                            ketersediaanStokPanel.reloadData();
+                        } else {
+                            antreanBaristaPanel.reloadData();
+                        }
+                    } else if (activeRole == Role.MANAGER) {
+                        if (CARD_PRODUK_MENU.equals(activeCardKey)) {
+                            masterMenuPanel.reloadData();
+                        } else if (CARD_LAPORAN.equals(activeCardKey)) {
+                            laporanPenjualanPanel.reloadReport();
+                        } else if (CARD_PENGGUNA.equals(activeCardKey)) {
+                            kelolaPenggunaPanel.reloadData();
+                        } else {
+                            dashboardManagerPanel.reloadData();
                         }
                     } else {
                         terminalKasirPanel.refreshCatalogSilently();
@@ -350,8 +370,10 @@ public class MainFrame extends JFrame {
         if (!AppConfig.USE_MOCK_DATA && terminalKasirPanel.getRenderedCardCount() > 0) {
             phpBackendOnline = Boolean.TRUE;
         }
-        antreanBaristaPanel = new AntreanBaristaPanel();
-        ketersediaanStokPanel = new KetersediaanStokPanel();
+        antreanBaristaPanel = new AntreanBaristaPanel(baristaController);
+        antreanBaristaPanel.setServerStatusListener(online -> setPhpBackendOnline(online, null));
+        ketersediaanStokPanel = new KetersediaanStokPanel(baristaController);
+        ketersediaanStokPanel.setServerStatusListener(online -> setPhpBackendOnline(online, null));
         dashboardManagerPanel = new DashboardManagerPanel();
         masterMenuPanel = new MasterMenuPanel();
         laporanPenjualanPanel = new LaporanPenjualanPanel();
@@ -432,12 +454,10 @@ public class MainFrame extends JFrame {
             riwayatTransaksiPanel.reloadData();
         } else if (CARD_TERMINAL_KASIR.equals(cardKey)) {
             terminalKasirPanel.renderCatalogCards();
-        }
-
-        if (CARD_TRANSAKSI.equals(cardKey)) {
-            riwayatTransaksiPanel.reloadData();
-        } else if (CARD_TERMINAL_KASIR.equals(cardKey)) {
-            terminalKasirPanel.renderCatalogCards();
+        } else if (CARD_ANTREAN_BARISTA.equals(cardKey)) {
+            antreanBaristaPanel.reloadData();
+        } else if (CARD_KETERSEDIAAN_STOK.equals(cardKey)) {
+            ketersediaanStokPanel.reloadData();
         } else if (CARD_DASHBOARD.equals(cardKey)) {
             dashboardManagerPanel.reloadData();
         } else if (CARD_PRODUK_MENU.equals(cardKey)) {
@@ -578,34 +598,151 @@ public class MainFrame extends JFrame {
             return;
         }
 
-        Transaksi trx = ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
-                || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
-                || "ORDER_STATUS_UPDATED".equalsIgnoreCase(ev))
-                ? event.getDataAs(Transaksi.class)
-                : null;
+        Role activeRole = UserSession.isLoggedIn() ? UserSession.getCurrentUser().getRole() : Role.KASIR;
+        boolean updateAll = SHOW_ALL_SIDEBAR_PREVIEW;
 
-        if ("TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)) {
-            Transaksi deletedStub = event.getDataAs(Transaksi.class);
-            if (deletedStub != null && deletedStub.getNoNota() != null) {
-                trx = deletedStub;
-            }
-        }
-
-        if ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
+        boolean isOrderEvent = "TRANSAKSI_BARU".equalsIgnoreCase(ev)
+                || "ORDER_CREATED".equalsIgnoreCase(ev)
                 || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
                 || "ORDER_STATUS_UPDATED".equalsIgnoreCase(ev)
-                || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)
-                || "MENU_DIPERBARUI".equalsIgnoreCase(ev)
-                || "STOK_DIPERBARUI".equalsIgnoreCase(ev)) {
-            if (!AppConfig.USE_MOCK_DATA) {
-                terminalKasirPanel.refreshCatalogSilently();
-                if (CARD_TRANSAKSI.equals(activeCardKey)) {
-                    riwayatTransaksiPanel.reloadDataSilent();
+                || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev);
+
+        boolean isStockOrMenuEvent = "MENU_STOCK_UPDATED".equalsIgnoreCase(ev)
+                || "STOCK_UPDATED".equalsIgnoreCase(ev)
+                || "STOK_DIPERBARUI".equalsIgnoreCase(ev)
+                || "MENU_UPDATED".equalsIgnoreCase(ev)
+                || "MENU_DIPERBARUI".equalsIgnoreCase(ev);
+
+        JsonObject dataObj = event.getDataObject();
+
+        if (isOrderEvent) {
+            Transaksi trx = event.getDataAs(Transaksi.class);
+            String noNota = (trx != null && trx.getNoNota() != null && !trx.getNoNota().isBlank())
+                    ? trx.getNoNota()
+                    : extractJsonString(dataObj, "kode_transaksi", "kodeTransaksi", "noNota");
+            String status = (trx != null && trx.getStatus() != null && !trx.getStatus().isBlank())
+                    ? trx.getStatus()
+                    : extractJsonString(dataObj, "status_pesanan", "statusPesanan", "status");
+
+            if (trx != null) {
+                if ((trx.getNoNota() == null || trx.getNoNota().isBlank()) && noNota != null) {
+                    trx.setNoNota(noNota);
+                }
+                if ((trx.getStatus() == null || trx.getStatus().isBlank()) && status != null) {
+                    trx.setStatus(status);
                 }
             }
-            antreanBaristaPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
-            dashboardManagerPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+
+            if (updateAll || activeRole == Role.KASIR) {
+                if (("ORDER_STATUS_UPDATED".equalsIgnoreCase(ev) || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev))
+                        && noNota != null && status != null) {
+                    riwayatTransaksiPanel.onOrderStatusUpdated(noNota, status);
+                }
+                if (!AppConfig.USE_MOCK_DATA) {
+                    if ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
+                            || "ORDER_CREATED".equalsIgnoreCase(ev)
+                            || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
+                            || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)) {
+                        terminalKasirPanel.refreshCatalogSilently();
+                    }
+                    if (CARD_TRANSAKSI.equals(activeCardKey)) {
+                        riwayatTransaksiPanel.reloadDataSilent();
+                    }
+                }
+            }
+
+            if (updateAll || activeRole == Role.BARISTA) {
+                antreanBaristaPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+                if (!AppConfig.USE_MOCK_DATA && ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
+                        || "ORDER_CREATED".equalsIgnoreCase(ev)
+                        || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev))) {
+                    ketersediaanStokPanel.reloadDataSilently();
+                }
+            }
+
+            if (updateAll || activeRole == Role.MANAGER) {
+                dashboardManagerPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
+                if (!AppConfig.USE_MOCK_DATA && CARD_LAPORAN.equals(activeCardKey)) {
+                    laporanPenjualanPanel.reloadReportSilently();
+                }
+            }
+            return;
         }
+
+        if (isStockOrMenuEvent) {
+            if (updateAll || activeRole == Role.KASIR) {
+                String menuId = extractJsonString(dataObj, "id", "menuId", "menu_id");
+                Integer stok = extractJsonInt(dataObj, "stok");
+                Boolean active = extractJsonBool(dataObj, "active", "tersedia");
+                if (menuId != null) {
+                    terminalKasirPanel.onRealtimeMenuStockUpdated(menuId, stok, active);
+                }
+                if (!AppConfig.USE_MOCK_DATA) {
+                    terminalKasirPanel.refreshCatalogSilently();
+                }
+            }
+
+            if (updateAll || activeRole == Role.BARISTA) {
+                ketersediaanStokPanel.onRealtimeStockEvent(dataObj);
+            }
+
+            if (updateAll || activeRole == Role.MANAGER) {
+                if (!AppConfig.USE_MOCK_DATA) {
+                    masterMenuPanel.reloadDataSilently();
+                }
+            }
+        }
+    }
+
+    private String extractJsonString(JsonObject obj, String... keys) {
+        if (obj == null || keys == null) {
+            return null;
+        }
+        for (String key : keys) {
+            if (obj.has(key) && !obj.get(key).isJsonNull()) {
+                String val = obj.get(key).getAsString();
+                if (val != null && !val.isBlank()) {
+                    return val.trim();
+                }
+            }
+        }
+        return null;
+    }
+
+    private Integer extractJsonInt(JsonObject obj, String key) {
+        if (obj == null || key == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        try {
+            return obj.get(key).getAsInt();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private Boolean extractJsonBool(JsonObject obj, String... keys) {
+        if (obj == null || keys == null) {
+            return null;
+        }
+        for (String key : keys) {
+            if (obj.has(key) && !obj.get(key).isJsonNull()) {
+                try {
+                    if (obj.get(key).getAsJsonPrimitive().isBoolean()) {
+                        return obj.get(key).getAsBoolean();
+                    }
+                    return obj.get(key).getAsInt() == 1;
+                } catch (Exception ignored) {
+                    String s = obj.get(key).getAsString();
+                    if ("1".equals(s) || "true".equalsIgnoreCase(s)) {
+                        return Boolean.TRUE;
+                    }
+                    if ("0".equals(s) || "false".equalsIgnoreCase(s)) {
+                        return Boolean.FALSE;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private void openLoginFrame() {
@@ -662,6 +799,14 @@ public class MainFrame extends JFrame {
 
     public RiwayatTransaksiPanel getRiwayatTransaksiPanel() {
         return riwayatTransaksiPanel;
+    }
+
+    public AntreanBaristaPanel getAntreanBaristaPanel() {
+        return antreanBaristaPanel;
+    }
+
+    public KetersediaanStokPanel getKetersediaanStokPanel() {
+        return ketersediaanStokPanel;
     }
 
     public List<String> getVisibleNavKeys() {

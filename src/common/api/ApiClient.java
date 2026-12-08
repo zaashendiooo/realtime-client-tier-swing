@@ -9,6 +9,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
 import common.config.AppConfig;
+import common.session.UserSession;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
@@ -178,6 +179,18 @@ public class ApiClient {
                 .uri(uri)
                 .timeout(timeout)
                 .header("Accept", "application/json");
+
+        if (UserSession.isLoggedIn()) {
+            model.auth.User activeUser = UserSession.getCurrentUser();
+            if (activeUser != null) {
+                if (activeUser.getRole() != null) {
+                    builder.header("X-User-Role", activeUser.getRole().name());
+                }
+                if (activeUser.getId() != null && !activeUser.getId().isBlank()) {
+                    builder.header("X-User-Id", activeUser.getId());
+                }
+            }
+        }
 
         switch (method) {
             case "POST":

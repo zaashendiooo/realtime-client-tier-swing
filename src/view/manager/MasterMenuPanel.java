@@ -270,6 +270,30 @@ public class MasterMenuPanel extends JPanel {
                         JOptionPane.WARNING_MESSAGE));
     }
 
+    public void reloadDataSilently() {
+        String kat = (String) cmbKategoriFilter.getSelectedItem();
+        String kw = txtSearch.getText();
+        controller.loadMenus(
+                kat,
+                kw,
+                menus -> {
+                    currentMenus = menus;
+                    tableModel.setRowCount(0);
+                    for (MenuItem m : menus) {
+                        tableModel.addRow(new Object[]{
+                            m.getKodeMenu(),
+                            m.getNamaMenu(),
+                            m.getKategori(),
+                            ThemeConfig.formatRupiah(m.getHargaRegular()),
+                            m.getHargaLarge() > 0 ? ThemeConfig.formatRupiah(m.getHargaLarge()) : "-",
+                            m.isActive() ? "Aktif" : "Nonaktif",
+                            m.getDeskripsi()
+                        });
+                    }
+                },
+                err -> System.err.println("Silent master menu sync failed: " + err));
+    }
+
     private MenuItem getSelectedMenu() {
         int row = tblMenu.getSelectedRow();
         if (row < 0 || row >= currentMenus.size()) {

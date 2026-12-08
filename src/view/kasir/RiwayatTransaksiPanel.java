@@ -400,6 +400,10 @@ public class RiwayatTransaksiPanel extends JPanel {
                     lbl.setForeground(ThemeConfig.SUCCESS);
                 } else if ("Siap Diambil".equalsIgnoreCase(status)) {
                     lbl.setForeground(ThemeConfig.ACCENT_COBALT);
+                } else if ("Diproses".equalsIgnoreCase(status)) {
+                    lbl.setForeground(ThemeConfig.SECONDARY_TERRA);
+                } else if ("Dibatalkan".equalsIgnoreCase(status)) {
+                    lbl.setForeground(ThemeConfig.DANGER);
                 } else {
                     lbl.setForeground(ThemeConfig.WARNING);
                 }
@@ -501,6 +505,10 @@ public class RiwayatTransaksiPanel extends JPanel {
 
     public void reloadDataSilently() {
         reloadDataSilent();
+    }
+
+    public void onOrderStatusUpdated(String noNota, String newStatus) {
+        tableModel.updateStatusByNoNota(noNota, newStatus);
     }
 
     private void onNoNotaChanged() {

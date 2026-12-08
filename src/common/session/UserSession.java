@@ -44,7 +44,7 @@ public final class UserSession {
         }
         switch (role) {
             case BARISTA:
-                currentUser = new User("2", "Yasy'fa Syaidul Al Mubin", "barista", Role.BARISTA);
+                currentUser = new User("2", "Yasyfa' Sayyidul Awwal Al Mubin", "barista", Role.BARISTA);
                 break;
             case MANAGER:
                 currentUser = new User("3", "Naufal Nur Adli Hidayat", "manager", Role.MANAGER);

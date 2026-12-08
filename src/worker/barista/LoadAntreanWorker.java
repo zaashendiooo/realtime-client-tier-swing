@@ -1,36 +1,45 @@
 package worker.barista;
 
 import api.barista.BaristaApiClient;
-import java.util.List;
+import common.api.ApiClient;
 import java.util.function.Consumer;
 import javax.swing.SwingWorker;
-import model.barista.AntreanOrder;
+import model.barista.AntreanResponse;
 
 /**
- * Skeleton SwingWorker untuk rekan tim Modul Barista.
+ * SwingWorker asinkron untuk memuat antrean Barista hari ini tanpa memblokir EDT.
  */
-public class LoadAntreanWorker extends SwingWorker<List<AntreanOrder>, Void> {
+public class LoadAntreanWorker extends SwingWorker<AntreanResponse, Void> {
 
     private final BaristaApiClient apiClient;
-    private final Consumer<List<AntreanOrder>> onSuccess;
+    private final Consumer<AntreanResponse> onSuccess;
+    private final Consumer<String> onError;
 
-    public LoadAntreanWorker(BaristaApiClient apiClient, Consumer<List<AntreanOrder>> onSuccess) {
+    public LoadAntreanWorker(
+            BaristaApiClient apiClient,
+            Consumer<AntreanResponse> onSuccess,
+            Consumer<String> onError) {
         this.apiClient = apiClient;
         this.onSuccess = onSuccess;
+        this.onError = onError;
     }
 
     @Override
-    protected List<AntreanOrder> doInBackground() throws Exception {
-        return apiClient.fetchAntreanAktif();
+    protected AntreanResponse doInBackground() throws Exception {
+        return apiClient.fetchAntreanHariIni();
     }
 
     @Override
     protected void done() {
         try {
+            AntreanResponse result = get();
             if (onSuccess != null) {
-                onSuccess.accept(get());
+                onSuccess.accept(result);
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            if (onError != null) {
+                onError.accept(ApiClient.formatWorkerError("Gagal memuat antrean barista", ex));
+            }
         }
     }
 }

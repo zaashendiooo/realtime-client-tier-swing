@@ -374,6 +374,15 @@ public class TerminalKasirPanel extends JPanel {
                 err -> System.err.println("Silent menu sync failed: " + err));
     }
 
+    /**
+     * Memperbarui stok/status aktif satu menu secara instan dari payload WebSocket sebelum sync penuh.
+     */
+    public void onRealtimeMenuStockUpdated(String menuId, Integer stok, Boolean active) {
+        if (controller.applyRealtimeMenuStockUpdate(menuId, stok, active)) {
+            renderCatalogCards();
+        }
+    }
+
     private void selectCategory(String category) {
         controller.setActiveCategory(category);
         updateCategoryPillStyles();

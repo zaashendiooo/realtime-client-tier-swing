@@ -277,7 +277,37 @@ public class DashboardManagerPanel extends JPanel {
 
 
 
+    public void reloadDataSilently() {
+        controller.loadRingkasan(
+                data -> {
+                    lblOmzetVal.setText(ThemeConfig.formatRupiah(data.getTotalOmzetHariIni()));
+                    lblOmzetNote.setText("Tersinkronisasi dengan database");
+                    lblTrxVal.setText(data.getTotalTransaksi() + " Nota");
+                    lblTrxNote.setText("Status pesanan aktif & selesai");
+                    lblBestVal.setText(data.getMenuTerlaris() != null ? data.getMenuTerlaris() : "-");
+                    lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual");
+                    lblAvgVal.setText(ThemeConfig.formatRupiah(data.getRataRataOrder()));
+                    lblAvgNote.setText("Per transaksi berhasil");
+
+                    chartPanel.setData(data.getHourlySales());
+
+                    recentTableModel.setRowCount(0);
+                    if (data.getRecentTransactions() != null) {
+                        for (RingkasanOmzet.RecentTx tx : data.getRecentTransactions()) {
+                            recentTableModel.addRow(new Object[]{
+                                tx.getKodeTransaksi(),
+                                tx.getNamaPelanggan(),
+                                tx.getMetodePembayaran(),
+                                ThemeConfig.formatRupiah(tx.getTotalHarga()),
+                                tx.getStatusPesanan().toUpperCase()
+                            });
+                        }
+                    }
+                },
+                err -> System.err.println("Silent manager dashboard sync failed: " + err));
+    }
+
     public void onRealtimeEvent(String eventName, model.kasir.Transaksi trx, String timestamp) {
-        javax.swing.SwingUtilities.invokeLater(this::reloadData);
+        javax.swing.SwingUtilities.invokeLater(this::reloadDataSilently);
     }
 }
