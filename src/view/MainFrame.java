@@ -45,6 +45,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import model.auth.Role;
 import model.auth.User;
@@ -122,6 +123,7 @@ public class MainFrame extends JFrame {
 
     private final Consumer<Boolean> wsStatusListener = connected -> SwingUtilities.invokeLater(this::updateSyncIndicator);
     private final Consumer<RealtimeEvent> wsEventListener = event -> SwingUtilities.invokeLater(() -> handleRealtimeEvent(event));
+    private Timer headerDateTimer;
     private Boolean phpBackendOnline = null;
 
     public MainFrame() {
@@ -145,6 +147,7 @@ public class MainFrame extends JFrame {
         WebSocketClientHandler.getInstance().addStatusListener(wsStatusListener);
         WebSocketClientHandler.getInstance().addEventListener(wsEventListener);
         WebSocketClientHandler.getInstance().connectAsync();
+        startHeaderDateTimer();
         updateSyncIndicator();
         updateProfileChip();
     }
@@ -307,10 +310,10 @@ public class MainFrame extends JFrame {
             }
         });
 
-        String formattedDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", LOCALE_ID));
-        lblDate = new JLabel(capitalizeFirst(formattedDate));
+        lblDate = new JLabel();
         lblDate.setFont(ThemeConfig.FONT_META);
         lblDate.setForeground(ThemeConfig.TEXT_SECONDARY);
+        refreshHeaderDateLabel();
 
         // User Profile Chip (murni indikator identitas pengguna aktif)
         profileChip = new ProfileChipPanel();
@@ -544,12 +547,25 @@ public class MainFrame extends JFrame {
         }
     }
 
+    private void startHeaderDateTimer() {
+        headerDateTimer = new Timer(30_000, e -> refreshHeaderDateLabel());
+        headerDateTimer.start();
+    }
+
+    private void refreshHeaderDateLabel() {
+        String formattedDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", LOCALE_ID));
+        String nextText = capitalizeFirst(formattedDate);
+        if (lblDate != null && !nextText.equals(lblDate.getText())) {
+            lblDate.setText(nextText);
+        }
+    }
+
     private void updateProfileChip() {
         User user = UserSession.getCurrentUser();
         avatarCircle.setInitials(user.getInitials());
         lblUserName.setText(user.getNama());
         roleBadge.setRoleText(user.getRole().getBadgeLabel());
-        profileChip .revalidate();
+        profileChip.revalidate();
         profileChip.repaint();
     }
 
@@ -562,7 +578,9 @@ public class MainFrame extends JFrame {
             return;
         }
 
-        Transaksi trx = ("TRANSAKSI_BARU".equalsIgnoreCase(ev) || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev))
+        Transaksi trx = ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
+                || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
+                || "ORDER_STATUS_UPDATED".equalsIgnoreCase(ev))
                 ? event.getDataAs(Transaksi.class)
                 : null;
 
@@ -575,13 +593,14 @@ public class MainFrame extends JFrame {
 
         if ("TRANSAKSI_BARU".equalsIgnoreCase(ev)
                 || "TRANSAKSI_DIPERBARUI".equalsIgnoreCase(ev)
+                || "ORDER_STATUS_UPDATED".equalsIgnoreCase(ev)
                 || "TRANSAKSI_DIHAPUS".equalsIgnoreCase(ev)
                 || "MENU_DIPERBARUI".equalsIgnoreCase(ev)
                 || "STOK_DIPERBARUI".equalsIgnoreCase(ev)) {
             if (!AppConfig.USE_MOCK_DATA) {
                 terminalKasirPanel.refreshCatalogSilently();
                 if (CARD_TRANSAKSI.equals(activeCardKey)) {
-                    riwayatTransaksiPanel.reloadDataSilently();
+                    riwayatTransaksiPanel.reloadDataSilent();
                 }
             }
             antreanBaristaPanel.onRealtimeEvent(ev, trx, event.getTimestamp());
@@ -604,6 +623,9 @@ public class MainFrame extends JFrame {
 
     @Override
     public void dispose() {
+        if (headerDateTimer != null && headerDateTimer.isRunning()) {
+            headerDateTimer.stop();
+        }
         WebSocketClientHandler.getInstance().removeStatusListener(wsStatusListener);
         WebSocketClientHandler.getInstance().removeEventListener(wsEventListener);
         super.dispose();

@@ -1,17 +1,23 @@
 package view.kasir;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.formdev.flatlaf.ui.FlatLineBorder;
 import common.config.AppConfig;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.kasir.TransaksiController;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -28,6 +34,8 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
 import model.kasir.Transaksi;
@@ -36,13 +44,16 @@ import view.kasir.tablemodel.TransaksiTableModel;
 
 /**
  * Panel Riwayat Transaksi Kasir (Sidebar: Transaksi).
- * Menyediakan filter Nomor Nota, Metode, Rentang Tanggal, JTable bersih,
- * indikator animasi loading + status "● Ready", Pagination, dan aksi cetak ulang Struk.
+ * Menyediakan live search/filter dengan debounce 320ms (Nomor Nota, Metode, Rentang Tanggal),
+ * JTable 8 kolom (termasuk Customer), animasi loading + status "● Ready",
+ * server-side pagination, dan dialog Struk.
  */
 public class RiwayatTransaksiPanel extends JPanel {
 
     private static final String[] SPINNER_FRAMES = {"◐", "◓", "◑", "◒"};
     private static final String[] DOT_FRAMES = {".", "..", "..."};
+    private static final DateTimeFormatter LIVE_DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final int LIVE_DEBOUNCE_MS = 320;
 
     private final TransaksiController controller;
     private final TransaksiTableModel tableModel;
@@ -64,7 +75,9 @@ public class RiwayatTransaksiPanel extends JPanel {
     private Consumer<Boolean> serverStatusListener;
 
     private Timer loadingAnimTimer;
+    private Timer liveFilterTimer;
     private boolean isLoading = false;
+    private boolean suppressLiveFilterEvents = false;
     private String baseLoadingMessage = "Sedang memuat data transaksi";
     private int animTick = 0;
 
@@ -75,9 +88,9 @@ public class RiwayatTransaksiPanel extends JPanel {
         setBackground(ThemeConfig.BG_CANVAS);
         setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 16, fill", "[grow, fill]", "[]12[grow, fill]"));
 
+        initTimers();
         initHeader();
         initMainCard();
-        initLoadingTimer();
         if (AppConfig.USE_MOCK_DATA) {
             reloadData();
         }
@@ -87,7 +100,7 @@ public class RiwayatTransaksiPanel extends JPanel {
         this.serverStatusListener = listener;
     }
 
-    private void initLoadingTimer() {
+    private void initTimers() {
         loadingAnimTimer = new Timer(130, e -> {
             if (!isLoading) {
                 return;
@@ -97,12 +110,18 @@ public class RiwayatTransaksiPanel extends JPanel {
             lblStatusAndTotal.setText(spinner + " " + baseLoadingMessage + dots);
             animTick++;
         });
+
+        liveFilterTimer = new Timer(LIVE_DEBOUNCE_MS, e -> triggerLiveFilterReload());
+        liveFilterTimer.setRepeats(false);
     }
 
     @Override
     public void removeNotify() {
         if (loadingAnimTimer != null && loadingAnimTimer.isRunning()) {
             loadingAnimTimer.stop();
+        }
+        if (liveFilterTimer != null && liveFilterTimer.isRunning()) {
+            liveFilterTimer.stop();
         }
         super.removeNotify();
     }
@@ -115,7 +134,7 @@ public class RiwayatTransaksiPanel extends JPanel {
         lblTitle.setFont(ThemeConfig.FONT_TITLE);
         lblTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
 
-        JLabel lblSubtitle = new JLabel("Cari nota dan cetak kembali struk pembelian.");
+        JLabel lblSubtitle = new JLabel("Cari nota secara real-time, pantau customer, dan cetak ulang struk pembelian.");
         lblSubtitle.setFont(ThemeConfig.FONT_SUBTITLE);
         lblSubtitle.setForeground(ThemeConfig.TEXT_SECONDARY);
 
@@ -128,24 +147,71 @@ public class RiwayatTransaksiPanel extends JPanel {
         RoundedPanel card = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         card.setLayout(new MigLayout("wrap 1, insets 18, gapy 14, fill", "[grow, fill]", "[]10[grow, fill]10[]"));
 
-        // Baris Filter
+        // Baris Filter Live Search
         JPanel filterBar = new JPanel(new MigLayout("wrap 6, insets 0, gap 10, fillx", "[grow, fill][130!][135!][135!][100!][90!]"));
         filterBar.setOpaque(false);
 
         txtNoNota = new JTextField();
         txtNoNota.setPreferredSize(new Dimension(160, 38));
         txtNoNota.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "TRX-...");
+        setFieldBorderColor(txtNoNota, ThemeConfig.BORDER_SOFT, 1.0f);
+        txtNoNota.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onNoNotaChanged();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onNoNotaChanged();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onNoNotaChanged();
+            }
+        });
 
         cmbMetode = new JComboBox<>(new String[]{"Semua", "Tunai", "QRIS"});
         cmbMetode.setPreferredSize(new Dimension(130, 38));
+        cmbMetode.addActionListener(e -> {
+            if (suppressLiveFilterEvents) {
+                return;
+            }
+            if (liveFilterTimer != null && liveFilterTimer.isRunning()) {
+                liveFilterTimer.stop();
+            }
+            triggerLiveFilterReload();
+        });
 
         txtDariTanggal = new JTextField();
         txtDariTanggal.setPreferredSize(new Dimension(135, 38));
         txtDariTanggal.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "dd/MM/yyyy");
+        setFieldBorderColor(txtDariTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
 
         txtSampaiTanggal = new JTextField();
         txtSampaiTanggal.setPreferredSize(new Dimension(135, 38));
         txtSampaiTanggal.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "dd/MM/yyyy");
+        setFieldBorderColor(txtSampaiTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+
+        DocumentListener dateDocListener = new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                onDateFieldsChanged();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                onDateFieldsChanged();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                onDateFieldsChanged();
+            }
+        };
+        txtDariTanggal.getDocument().addDocumentListener(dateDocListener);
+        txtSampaiTanggal.getDocument().addDocumentListener(dateDocListener);
 
         btnTerapkan = ThemeConfig.createTerracottaButton("Terapkan", 10);
         btnTerapkan.setPreferredSize(new Dimension(100, 38));
@@ -163,7 +229,7 @@ public class RiwayatTransaksiPanel extends JPanel {
         filterBar.add(wrapBottomAligned(btnReset));
         card.add(filterBar, "growx");
 
-        // Tabel Transaksi
+        // Tabel Transaksi (8 Kolom)
         tblTransaksi = new JTable(tableModel);
         tblTransaksi.setFont(ThemeConfig.FONT_BODY);
         tblTransaksi.setRowHeight(42);
@@ -184,7 +250,7 @@ public class RiwayatTransaksiPanel extends JPanel {
             public void mouseClicked(MouseEvent e) {
                 int row = tblTransaksi.rowAtPoint(e.getPoint());
                 int col = tblTransaksi.columnAtPoint(e.getPoint());
-                if (row >= 0 && (col == 6 || e.getClickCount() == 2)) {
+                if (row >= 0 && (col == 7 || e.getClickCount() == 2)) {
                     Transaksi selected = tableModel.getTransaksiAt(row);
                     if (selected != null) {
                         new StrukDialog(SwingUtilities.getWindowAncestor(RiwayatTransaksiPanel.this), selected).setVisible(true);
@@ -196,7 +262,7 @@ public class RiwayatTransaksiPanel extends JPanel {
             @Override
             public void mouseMoved(MouseEvent e) {
                 int col = tblTransaksi.columnAtPoint(e.getPoint());
-                tblTransaksi.setCursor(col == 6
+                tblTransaksi.setCursor(col == 7
                         ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                         : Cursor.getDefaultCursor());
             }
@@ -297,7 +363,7 @@ public class RiwayatTransaksiPanel extends JPanel {
                     JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
                 JLabel lbl = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 lbl.setBorder(new EmptyBorder(0, 12, 0, 12));
-                if (column == 5) {
+                if (column == 6) {
                     lbl.setHorizontalAlignment(SwingConstants.RIGHT);
                     lbl.setFont(ThemeConfig.FONT_BODY_BOLD);
                     lbl.setForeground(ThemeConfig.SECONDARY_TERRA);
@@ -317,12 +383,12 @@ public class RiwayatTransaksiPanel extends JPanel {
             }
         };
 
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             tblTransaksi.getColumnModel().getColumn(i).setCellRenderer(standardRenderer);
         }
 
-        // Status column renderer (kolom 4)
-        tblTransaksi.getColumnModel().getColumn(4).setCellRenderer(new DefaultTableCellRenderer() {
+        // Status column renderer (kolom 5)
+        tblTransaksi.getColumnModel().getColumn(5).setCellRenderer(new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(
                     JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
@@ -344,10 +410,10 @@ public class RiwayatTransaksiPanel extends JPanel {
             }
         });
 
-        // Action Struk button renderer (kolom 6)
-        TableColumn actionCol = tblTransaksi.getColumnModel().getColumn(6);
-        actionCol.setMinWidth(95);
-        actionCol.setMaxWidth(110);
+        // Action Struk button renderer (kolom 7)
+        TableColumn actionCol = tblTransaksi.getColumnModel().getColumn(7);
+        actionCol.setMinWidth(90);
+        actionCol.setMaxWidth(108);
         actionCol.setCellRenderer((table, value, isSelected, hasFocus, row, column) -> {
             JPanel cell = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 6));
             cell.setBackground(isSelected ? ThemeConfig.PRIMARY_SAND_HOVER : ThemeConfig.SURFACE);
@@ -361,12 +427,13 @@ public class RiwayatTransaksiPanel extends JPanel {
             return cell;
         });
 
-        tblTransaksi.getColumnModel().getColumn(0).setPreferredWidth(155);
-        tblTransaksi.getColumnModel().getColumn(1).setPreferredWidth(145);
-        tblTransaksi.getColumnModel().getColumn(2).setPreferredWidth(160);
-        tblTransaksi.getColumnModel().getColumn(3).setPreferredWidth(75);
-        tblTransaksi.getColumnModel().getColumn(4).setPreferredWidth(110);
-        tblTransaksi.getColumnModel().getColumn(5).setPreferredWidth(110);
+        tblTransaksi.getColumnModel().getColumn(0).setPreferredWidth(150);
+        tblTransaksi.getColumnModel().getColumn(1).setPreferredWidth(140);
+        tblTransaksi.getColumnModel().getColumn(2).setPreferredWidth(135);
+        tblTransaksi.getColumnModel().getColumn(3).setPreferredWidth(145);
+        tblTransaksi.getColumnModel().getColumn(4).setPreferredWidth(75);
+        tblTransaksi.getColumnModel().getColumn(5).setPreferredWidth(105);
+        tblTransaksi.getColumnModel().getColumn(6).setPreferredWidth(105);
     }
 
     public void applyResponsiveBreakpoint(int windowWidth) {
@@ -416,9 +483,9 @@ public class RiwayatTransaksiPanel extends JPanel {
     }
 
     /**
-     * Memuat ulang riwayat transaksi secara senyap tanpa pop-up (dipicu event WebSocket).
+     * Memuat ulang riwayat transaksi secara senyap mempertahankan filter aktif (dipicu event WebSocket).
      */
-    public void reloadDataSilently() {
+    public void reloadDataSilent() {
         controller.loadTransaksi(
                 () -> {
                     if (serverStatusListener != null) {
@@ -430,6 +497,147 @@ public class RiwayatTransaksiPanel extends JPanel {
                     }
                 },
                 err -> System.err.println("Silent transaksi sync failed: " + err));
+    }
+
+    public void reloadDataSilently() {
+        reloadDataSilent();
+    }
+
+    private void onNoNotaChanged() {
+        if (suppressLiveFilterEvents) {
+            return;
+        }
+        if (liveFilterTimer != null) {
+            liveFilterTimer.restart();
+        }
+    }
+
+    private void onDateFieldsChanged() {
+        if (suppressLiveFilterEvents) {
+            return;
+        }
+        String rawDari = txtDariTanggal.getText() != null ? txtDariTanggal.getText().trim() : "";
+        String rawSampai = txtSampaiTanggal.getText() != null ? txtSampaiTanggal.getText().trim() : "";
+
+        LocalDate parsedDari = null;
+        LocalDate parsedSampai = null;
+        boolean dariValid = true;
+        boolean sampaiValid = true;
+        boolean incomplete = false;
+
+        if (!rawDari.isEmpty()) {
+            if (rawDari.length() < 10) {
+                incomplete = true;
+                setFieldBorderColor(txtDariTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+            } else if (rawDari.length() > 10) {
+                dariValid = false;
+                setFieldBorderColor(txtDariTanggal, ThemeConfig.DANGER, 1.4f);
+            } else {
+                parsedDari = parseCompleteDate(rawDari);
+                if (parsedDari == null) {
+                    dariValid = false;
+                    setFieldBorderColor(txtDariTanggal, ThemeConfig.DANGER, 1.4f);
+                } else {
+                    setFieldBorderColor(txtDariTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+                }
+            }
+        } else {
+            setFieldBorderColor(txtDariTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+        }
+
+        if (!rawSampai.isEmpty()) {
+            if (rawSampai.length() < 10) {
+                incomplete = true;
+                setFieldBorderColor(txtSampaiTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+            } else if (rawSampai.length() > 10) {
+                sampaiValid = false;
+                setFieldBorderColor(txtSampaiTanggal, ThemeConfig.DANGER, 1.4f);
+            } else {
+                parsedSampai = parseCompleteDate(rawSampai);
+                if (parsedSampai == null) {
+                    sampaiValid = false;
+                    setFieldBorderColor(txtSampaiTanggal, ThemeConfig.DANGER, 1.4f);
+                } else {
+                    setFieldBorderColor(txtSampaiTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+                }
+            }
+        } else {
+            setFieldBorderColor(txtSampaiTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+        }
+
+        if (dariValid && sampaiValid && parsedDari != null && parsedSampai != null && parsedDari.isAfter(parsedSampai)) {
+            setFieldBorderColor(txtDariTanggal, ThemeConfig.DANGER, 1.4f);
+            setFieldBorderColor(txtSampaiTanggal, ThemeConfig.DANGER, 1.4f);
+            if (liveFilterTimer != null && liveFilterTimer.isRunning()) {
+                liveFilterTimer.stop();
+            }
+            return;
+        }
+
+        if (!dariValid || !sampaiValid || incomplete) {
+            if (liveFilterTimer != null && liveFilterTimer.isRunning()) {
+                liveFilterTimer.stop();
+            }
+            return;
+        }
+
+        if (liveFilterTimer != null) {
+            liveFilterTimer.restart();
+        }
+    }
+
+    private void triggerLiveFilterReload() {
+        String rawDari = txtDariTanggal.getText() != null ? txtDariTanggal.getText().trim() : "";
+        String rawSampai = txtSampaiTanggal.getText() != null ? txtSampaiTanggal.getText().trim() : "";
+
+        LocalDate dari = null;
+        if (!rawDari.isEmpty()) {
+            if (rawDari.length() != 10) {
+                return;
+            }
+            dari = parseCompleteDate(rawDari);
+            if (dari == null) {
+                return;
+            }
+        }
+
+        LocalDate sampai = null;
+        if (!rawSampai.isEmpty()) {
+            if (rawSampai.length() != 10) {
+                return;
+            }
+            sampai = parseCompleteDate(rawSampai);
+            if (sampai == null) {
+                return;
+            }
+        }
+
+        if (dari != null && sampai != null && dari.isAfter(sampai)) {
+            return;
+        }
+
+        controller.applyFilter(
+                txtNoNota.getText(),
+                (String) cmbMetode.getSelectedItem(),
+                rawDari,
+                rawSampai);
+        reloadData("Sedang memuat data transaksi...");
+    }
+
+    private LocalDate parseCompleteDate(String raw) {
+        if (raw == null || !raw.matches("^\\d{2}/\\d{2}/\\d{4}$")) {
+            return null;
+        }
+        try {
+            LocalDate parsed = LocalDate.parse(raw, LIVE_DATE_FORMAT);
+            return parsed.format(LIVE_DATE_FORMAT).equals(raw) ? parsed : null;
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    private void setFieldBorderColor(JTextField field, Color color, float thickness) {
+        field.setBorder(new FlatLineBorder(new Insets(6, 10, 6, 10), color, thickness, 10));
     }
 
     private void setLoadingState(boolean loading, String customMessage) {
@@ -454,7 +662,12 @@ public class RiwayatTransaksiPanel extends JPanel {
             btnNext.setEnabled(false);
             btnTerapkan.setEnabled(false);
             btnReset.setEnabled(false);
-            setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+            boolean filterFocused = txtNoNota.isFocusOwner()
+                    || txtDariTanggal.isFocusOwner()
+                    || txtSampaiTanggal.isFocusOwner();
+            if (!filterFocused) {
+                setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+            }
         } else {
             isLoading = false;
             if (loadingAnimTimer != null && loadingAnimTimer.isRunning()) {
@@ -484,14 +697,25 @@ public class RiwayatTransaksiPanel extends JPanel {
     }
 
     private void applyFilters() {
+        if (liveFilterTimer != null && liveFilterTimer.isRunning()) {
+            liveFilterTimer.stop();
+        }
         try {
             controller.applyFilter(
                     txtNoNota.getText(),
                     (String) cmbMetode.getSelectedItem(),
                     txtDariTanggal.getText(),
                     txtSampaiTanggal.getText());
+            setFieldBorderColor(txtDariTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+            setFieldBorderColor(txtSampaiTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
             reloadData("Sedang memuat data transaksi...");
         } catch (IllegalArgumentException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("Dari tanggal")) {
+                setFieldBorderColor(txtDariTanggal, ThemeConfig.DANGER, 1.4f);
+            }
+            if (ex.getMessage() != null && ex.getMessage().contains("Sampai tanggal")) {
+                setFieldBorderColor(txtSampaiTanggal, ThemeConfig.DANGER, 1.4f);
+            }
             JOptionPane.showMessageDialog(
                     SwingUtilities.getWindowAncestor(this),
                     ex.getMessage(),
@@ -501,10 +725,20 @@ public class RiwayatTransaksiPanel extends JPanel {
     }
 
     private void resetFilters() {
-        txtNoNota.setText("");
-        cmbMetode.setSelectedIndex(0);
-        txtDariTanggal.setText("");
-        txtSampaiTanggal.setText("");
+        suppressLiveFilterEvents = true;
+        try {
+            if (liveFilterTimer != null && liveFilterTimer.isRunning()) {
+                liveFilterTimer.stop();
+            }
+            txtNoNota.setText("");
+            cmbMetode.setSelectedIndex(0);
+            txtDariTanggal.setText("");
+            txtSampaiTanggal.setText("");
+            setFieldBorderColor(txtDariTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+            setFieldBorderColor(txtSampaiTanggal, ThemeConfig.BORDER_SOFT, 1.0f);
+        } finally {
+            suppressLiveFilterEvents = false;
+        }
         controller.resetFilter();
         reloadData("Sedang memuat data transaksi...");
     }
@@ -526,5 +760,17 @@ public class RiwayatTransaksiPanel extends JPanel {
 
     public String getStatusAndTotalText() {
         return lblStatusAndTotal != null ? lblStatusAndTotal.getText() : "";
+    }
+
+    public JTextField getTxtNoNota() {
+        return txtNoNota;
+    }
+
+    public JComboBox<String> getCmbMetode() {
+        return cmbMetode;
+    }
+
+    public JTable getTblTransaksi() {
+        return tblTransaksi;
     }
 }

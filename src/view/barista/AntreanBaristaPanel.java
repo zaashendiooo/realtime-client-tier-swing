@@ -220,7 +220,7 @@ public class AntreanBaristaPanel extends JPanel {
             card.add(lblFallback, "growx");
         }
 
-        JLabel lblMeta = new JLabel(trx.getMetodePembayaran() + " • " + ThemeConfig.formatRupiah(trx.getTotalBayar()));
+        JLabel lblMeta = new JLabel(trx.getNamaPelanggan() + " • " + trx.getMetodePembayaran() + " • " + ThemeConfig.formatRupiah(trx.getTotalBayar()));
         lblMeta.setFont(ThemeConfig.FONT_META);
         lblMeta.setForeground(ThemeConfig.TEXT_SECONDARY);
         card.add(lblMeta, "gapy 2");

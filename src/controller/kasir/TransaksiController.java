@@ -42,6 +42,7 @@ public class TransaksiController {
     private int totalPages = 1;
     private long totalFilteredCount = 0L;
     private LoadTransaksiWorker activeWorker;
+    private long requestSequence = 0L;
 
     public TransaksiController() {
         this.transaksiApiClient = new TransaksiApiClient();
@@ -59,6 +60,7 @@ public class TransaksiController {
             activeWorker.cancel(true);
         }
 
+        final long seq = ++requestSequence;
         LoadTransaksiWorker worker = new LoadTransaksiWorker(
                 transaksiApiClient,
                 currentPage,
@@ -68,12 +70,22 @@ public class TransaksiController {
                 filterDariTanggal,
                 filterSampaiTanggal,
                 pageResponse -> {
+                    if (seq != requestSequence) {
+                        return;
+                    }
                     applyPageResponse(pageResponse);
                     if (onLoaded != null) {
                         onLoaded.run();
                     }
                 },
-                onError);
+                err -> {
+                    if (seq != requestSequence) {
+                        return;
+                    }
+                    if (onError != null) {
+                        onError.accept(err);
+                    }
+                });
         this.activeWorker = worker;
         worker.execute();
     }

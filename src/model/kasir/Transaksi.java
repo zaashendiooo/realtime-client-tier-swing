@@ -16,6 +16,7 @@ public class Transaksi {
     private LocalDateTime waktu;
     private String namaKasir;
     private String usernameKasir;
+    private String namaPelanggan = "Pelanggan Umum";
     private String metodePembayaran; // "Tunai" | "QRIS"
     private long subtotal;
     private long pajakPb1;
@@ -89,6 +90,18 @@ public class Transaksi {
 
     public void setUsernameKasir(String usernameKasir) {
         this.usernameKasir = usernameKasir;
+    }
+
+    public String getNamaPelanggan() {
+        return (namaPelanggan != null && !namaPelanggan.trim().isEmpty())
+                ? namaPelanggan.trim()
+                : "Pelanggan Umum";
+    }
+
+    public void setNamaPelanggan(String namaPelanggan) {
+        this.namaPelanggan = (namaPelanggan != null && !namaPelanggan.trim().isEmpty())
+                ? namaPelanggan.trim()
+                : "Pelanggan Umum";
     }
 
     public String getMetodePembayaran() {

@@ -466,6 +466,10 @@ public class TerminalKasirPanel extends JPanel {
         return catalogScrollPane;
     }
 
+    public KeranjangPanel getKeranjangPanel() {
+        return keranjangPanel;
+    }
+
     private String escapeHtml(String raw) {
         if (raw == null) {
             return "";

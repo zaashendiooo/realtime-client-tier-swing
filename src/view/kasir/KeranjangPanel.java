@@ -1,6 +1,7 @@
 package view.kasir;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.formdev.flatlaf.ui.FlatLineBorder;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.kasir.KasirController;
@@ -10,6 +11,9 @@ import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Insets;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.Box;
@@ -46,6 +50,7 @@ public class KeranjangPanel extends RoundedPanel {
     private JLabel lblCountBadge;
     private JButton btnKosongkan;
     private JLabel lblInvoiceNo;
+    private JTextField txtNamaPelanggan;
 
     private CardLayout centerCards;
     private JPanel centerContainer;
@@ -85,7 +90,7 @@ public class KeranjangPanel extends RoundedPanel {
     }
 
     private void initHeader() {
-        JPanel header = new JPanel(new BorderLayout(0, 4));
+        JPanel header = new JPanel(new MigLayout("wrap 1, insets 0, gapy 4, fillx", "[grow, fill]"));
         header.setOpaque(false);
 
         JPanel topRow = new JPanel(new BorderLayout());
@@ -119,6 +124,8 @@ public class KeranjangPanel extends RoundedPanel {
         btnKosongkan.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         btnKosongkan.addActionListener(e -> {
             controller.clearCart();
+            txtNamaPelanggan.setText("");
+            txtUangDiterima.setText("");
             refreshCart();
             if (onCartChanged != null) {
                 onCartChanged.run();
@@ -132,8 +139,32 @@ public class KeranjangPanel extends RoundedPanel {
         lblInvoiceNo.setFont(ThemeConfig.FONT_META);
         lblInvoiceNo.setForeground(ThemeConfig.TEXT_SECONDARY);
 
-        header.add(topRow, BorderLayout.NORTH);
-        header.add(lblInvoiceNo, BorderLayout.SOUTH);
+        JLabel lblCustomer = new JLabel("Nama Customer");
+        lblCustomer.setFont(ThemeConfig.FONT_META_BOLD);
+        lblCustomer.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        txtNamaPelanggan = new JTextField();
+        txtNamaPelanggan.setFont(ThemeConfig.FONT_BODY);
+        txtNamaPelanggan.setPreferredSize(new Dimension(0, 36));
+        txtNamaPelanggan.setMinimumSize(new Dimension(0, 36));
+        txtNamaPelanggan.setBorder(new FlatLineBorder(new Insets(6, 10, 6, 10), ThemeConfig.BORDER_SOFT, 1.0f, 8));
+        txtNamaPelanggan.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Pelanggan Umum (opsional)...");
+        txtNamaPelanggan.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                txtNamaPelanggan.setBorder(new FlatLineBorder(new Insets(6, 10, 6, 10), ThemeConfig.ACCENT_COBALT, 1.4f, 8));
+            }
+
+            @Override
+            public void focusLost(FocusEvent e) {
+                txtNamaPelanggan.setBorder(new FlatLineBorder(new Insets(6, 10, 6, 10), ThemeConfig.BORDER_SOFT, 1.0f, 8));
+            }
+        });
+
+        header.add(topRow, "growx");
+        header.add(lblInvoiceNo, "growx");
+        header.add(lblCustomer, "gapy 6, growx");
+        header.add(txtNamaPelanggan, "height 36!, growx");
         add(header, BorderLayout.NORTH);
     }
 
@@ -546,15 +577,22 @@ public class KeranjangPanel extends RoundedPanel {
             }
         }
 
+        String rawCustomer = txtNamaPelanggan != null && txtNamaPelanggan.getText() != null
+                ? txtNamaPelanggan.getText().trim()
+                : "";
+        String namaPelanggan = rawCustomer.isEmpty() ? "Pelanggan Umum" : rawCustomer;
+
         processingCheckout = true;
         btnBayar.setEnabled(false);
 
         controller.checkout(
                 selectedMethod,
                 paid,
+                namaPelanggan,
                 savedTrx -> {
                     processingCheckout = false;
                     txtUangDiterima.setText("");
+                    txtNamaPelanggan.setText("");
                     refreshCart();
                     if (onCartChanged != null) {
                         onCartChanged.run();
@@ -573,5 +611,9 @@ public class KeranjangPanel extends RoundedPanel {
                             "Gagal Memproses Transaksi",
                             JOptionPane.ERROR_MESSAGE);
                 });
+    }
+
+    public JTextField getTxtNamaPelanggan() {
+        return txtNamaPelanggan;
     }
 }

@@ -12,6 +12,7 @@ import controller.kasir.TransaksiController;
 import java.awt.Component;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
@@ -246,6 +247,65 @@ public final class ComPosApp {
             throw new AssertionError("Expected >= 3 live transactions, got " + page.getTotalItems());
         }
 
+        // Uji end-to-end input Nama Customer ("Budi Santoso") -> MySQL -> Riwayat -> Struk
+        MenuItem sampleAmericano = menus.stream()
+                .filter(m -> "KK-CF-002".equals(m.getKodeMenu()))
+                .findFirst()
+                .orElse(menus.get(0));
+        String customerNota = "TRX-CUST-" + (System.currentTimeMillis() % 1000000L);
+        Transaksi custTrx = new Transaksi(
+                customerNota,
+                LocalDateTime.now(),
+                "Neza Shendio Nugraha",
+                "Tunai",
+                sampleAmericano.getHargaRegular(),
+                0L,
+                sampleAmericano.getHargaRegular(),
+                20000L,
+                20000L - sampleAmericano.getHargaRegular(),
+                "Diproses",
+                Collections.singletonList(new DetailTransaksi(
+                        sampleAmericano.getKodeMenu(),
+                        sampleAmericano.getNamaMenu(),
+                        "Regular",
+                        "Ice",
+                        "Uji Nama Customer",
+                        sampleAmericano.getHargaRegular(),
+                        1,
+                        sampleAmericano.getHargaRegular())));
+        custTrx.setUsernameKasir("kasir");
+        custTrx.setNamaPelanggan("Budi Santoso");
+
+        TransaksiApiClient trxApi = new TransaksiApiClient();
+        Transaksi savedCustomerTrx = null;
+        try {
+            savedCustomerTrx = trxApi.saveTransaksi(custTrx);
+            if (!"Budi Santoso".equals(savedCustomerTrx.getNamaPelanggan())) {
+                throw new AssertionError("Saved namaPelanggan mismatch: " + savedCustomerTrx.getNamaPelanggan());
+            }
+            TransaksiPageResponse filteredCustPage = trxApi.fetchTransaksiPage(
+                    1, 15, savedCustomerTrx.getNoNota(), "Tunai", LocalDate.now(), LocalDate.now());
+            if (filteredCustPage.getItems().isEmpty()
+                    || !"Budi Santoso".equals(filteredCustPage.getItems().get(0).getNamaPelanggan())) {
+                throw new AssertionError("Fetched customer name mismatch from MySQL");
+            }
+            if (!GraphicsEnvironment.isHeadless()) {
+                final Transaksi trxForReceipt = savedCustomerTrx;
+                SwingUtilities.invokeAndWait(() -> {
+                    StrukDialog custStruk = new StrukDialog(null, trxForReceipt);
+                    String receiptText = custStruk.getTxtReceipt().getText();
+                    custStruk.dispose();
+                    if (!receiptText.contains("Customer   : Budi Santoso")) {
+                        throw new AssertionError("Receipt missing Customer Budi Santoso");
+                    }
+                });
+            }
+        } finally {
+            if (savedCustomerTrx != null) {
+                ApiClient.delete("/transaksi/" + savedCustomerTrx.getNoNota());
+            }
+        }
+
         final StringBuilder uiSummary = new StringBuilder();
         if (!GraphicsEnvironment.isHeadless()) {
             final AtomicReference<MainFrame> frameRef = new AtomicReference<>();
@@ -280,15 +340,23 @@ public final class ComPosApp {
                 Thread.sleep(100);
             }
 
-            verifyUiEndToEnd(frameRef.get(), menus.get(0), page.getItems().get(0), uiSummary);
+            try {
+                verifyUiEndToEnd(frameRef.get(), menus.get(0), page.getItems().get(0), uiSummary);
 
-            SwingUtilities.invokeAndWait(() -> {
-                MainFrame mf = frameRef.get();
-                if (!mf.getSyncStatusText().contains("3-Tier Live")) {
-                    throw new AssertionError("Expected 3-Tier Live indicator, got: " + mf.getSyncStatusText());
-                }
-                mf.dispose();
-            });
+                SwingUtilities.invokeAndWait(() -> {
+                    MainFrame mf = frameRef.get();
+                    if (!mf.getSyncStatusText().contains("3-Tier Live")) {
+                        throw new AssertionError("Expected 3-Tier Live indicator, got: " + mf.getSyncStatusText());
+                    }
+                });
+            } finally {
+                SwingUtilities.invokeAndWait(() -> {
+                    MainFrame mf = frameRef.get();
+                    if (mf != null) {
+                        mf.dispose();
+                    }
+                });
+            }
         } else {
             uiSummary.append(", ui=HEADLESS_SKIPPED");
         }
@@ -377,8 +445,16 @@ public final class ComPosApp {
                 mf.validate();
                 frameRef.set(mf);
             });
-            verifyUiEndToEnd(frameRef.get(), menus.get(0), trxTunai, uiSummary);
-            SwingUtilities.invokeAndWait(() -> frameRef.get().dispose());
+            try {
+                verifyUiEndToEnd(frameRef.get(), menus.get(0), trxTunai, uiSummary);
+            } finally {
+                SwingUtilities.invokeAndWait(() -> {
+                    MainFrame mf = frameRef.get();
+                    if (mf != null) {
+                        mf.dispose();
+                    }
+                });
+            }
         } else {
             uiSummary.append(", ui=HEADLESS_SKIPPED");
         }
@@ -409,7 +485,23 @@ public final class ComPosApp {
             }
             kustomDlg.dispose();
 
-            // Verifikasi StrukDialog 42 karakter, non-focusable, non-editable, padding simetris
+            // Verifikasi KeranjangPanel memiliki field Nama Customer tinggi 36px
+            if (mf.getTerminalKasirPanel().getKeranjangPanel().getTxtNamaPelanggan().getHeight() != 36) {
+                throw new AssertionError("Expected Keranjang txtNamaPelanggan height 36, got "
+                        + mf.getTerminalKasirPanel().getKeranjangPanel().getTxtNamaPelanggan().getHeight());
+            }
+
+            // Verifikasi tabel Riwayat Transaksi memiliki 8 kolom dengan Customer di indeks 2
+            RiwayatTransaksiPanel rtpCols = mf.getRiwayatTransaksiPanel();
+            if (rtpCols.getTblTransaksi().getColumnCount() != 8
+                    || !"Customer".equals(rtpCols.getTblTransaksi().getColumnName(2))
+                    || !"Status".equals(rtpCols.getTblTransaksi().getColumnName(5))
+                    || !"Total".equals(rtpCols.getTblTransaksi().getColumnName(6))
+                    || !"Aksi".equals(rtpCols.getTblTransaksi().getColumnName(7))) {
+                throw new AssertionError("RiwayatTransaksi table columns mismatch");
+            }
+
+            // Verifikasi StrukDialog 42 karakter, non-focusable, non-editable, padding simetris, baris Customer ada
             StrukDialog strukDlg = new StrukDialog(mf, sampleTrx);
             strukDlg.validate();
             if (strukDlg.getTxtReceipt().isEditable() || strukDlg.getTxtReceipt().isFocusable()) {
