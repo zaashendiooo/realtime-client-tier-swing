@@ -2,6 +2,7 @@ package view.manager;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import common.component.DatePickerField;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.manager.ManagerController;
@@ -14,10 +15,7 @@ import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Date;
 import java.util.List;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -26,9 +24,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JSpinner;
 import javax.swing.JTable;
-import javax.swing.SpinnerDateModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
@@ -40,21 +36,21 @@ import net.miginfocom.swing.MigLayout;
 public class LaporanPenjualanPanel extends JPanel {
 
     private static final String[] REPORT_OPTIONS = {
-        "1. Laporan Rincian Transaksi Penjualan",
-        "2. Laporan Rekapitulasi Omzet Harian",
-        "3. Laporan Penjualan per Menu & Kategori",
-        "4. Laporan Performa Kasir & Metode Bayar"
+            "1. Laporan Rincian Transaksi Penjualan",
+            "2. Laporan Rekapitulasi Omzet Harian",
+            "3. Laporan Penjualan per Menu & Kategori",
+            "4. Laporan Performa Kasir & Metode Bayar"
     };
 
-    private static final String[] REPORT_KEYS = {"transaksi", "harian", "menu", "kasir"};
+    private static final String[] REPORT_KEYS = { "transaksi", "harian", "menu", "kasir" };
 
     private final ManagerController controller = new ManagerController();
     private LaporanResult currentReport;
 
     private JLabel lblTitle;
     private JComboBox<String> cmbJenisLaporan;
-    private JSpinner spnStartDate;
-    private JSpinner spnEndDate;
+    private DatePickerField dpStartDate;
+    private DatePickerField dpEndDate;
     private JLabel lblReportHeading;
     private DefaultTableModel tableModel;
     private JTable tblReport;
@@ -80,7 +76,8 @@ public class LaporanPenjualanPanel extends JPanel {
         lblTitle.setFont(ThemeConfig.FONT_TITLE);
         lblTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
 
-        JLabel lblSub = new JLabel("Pilih 4 jenis laporan analitik Kopi Kenangan dan ekspor ke format PDF atau CSV (Excel).");
+        JLabel lblSub = new JLabel(
+                "Pilih 4 jenis laporan analitik Kopi Kenangan dan ekspor ke format PDF atau CSV (Excel).");
         lblSub.setFont(ThemeConfig.FONT_SUBTITLE);
         lblSub.setForeground(ThemeConfig.TEXT_SECONDARY);
 
@@ -104,45 +101,40 @@ public class LaporanPenjualanPanel extends JPanel {
         add(header, "growx");
     }
 
-    private JSpinner createDateSpinner(LocalDate initialDate) {
-        Date init = Date.from(initialDate.atStartOfDay(ZoneId.systemDefault()).toInstant());
-        SpinnerDateModel model = new SpinnerDateModel(init, null, null, Calendar.DAY_OF_MONTH);
-        JSpinner spinner = new JSpinner(model);
-        spinner.setEditor(new JSpinner.DateEditor(spinner, "yyyy-MM-dd"));
-        spinner.addChangeListener(e -> reloadReport());
-        return spinner;
-    }
-
-    private String getStartDateValue() {
-        Date d = (Date) spnStartDate.getValue();
-        return d.toInstant().atZone(ZoneId.systemDefault()).toLocalDate().toString();
-    }
-
-    private String getEndDateValue() {
-        Date d = (Date) spnEndDate.getValue();
-        return d.toInstant().atZone(ZoneId.systemDefault()).toLocalDate().toString();
-    }
-
     private void initFilterBar() {
         RoundedPanel bar = new RoundedPanel(12, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
-        bar.setLayout(new MigLayout("insets 10 14 10 14, gap 10, fillx", "[grow, fill][135!][135!][]", "[]"));
+        bar.setLayout(new MigLayout("insets 10 14 10 14, gap 12, fillx", "[grow, fill][]", "[]"));
 
         cmbJenisLaporan = new JComboBox<>(REPORT_OPTIONS);
         cmbJenisLaporan.addActionListener(e -> reloadReport());
 
-        spnStartDate = createDateSpinner(LocalDate.of(2026, 1, 1));
-        spnEndDate = createDateSpinner(LocalDate.now());
+        JPanel dateGroup = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
+        dateGroup.setOpaque(false);
 
-        JButton btnTampilkan = ThemeConfig.createTerracottaButton("Tampilkan Laporan", 8);
-        btnTampilkan.addActionListener(e -> reloadReport());
+        JLabel lblTanggal = new JLabel("Tanggal:");
+        lblTanggal.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblTanggal.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        dpStartDate = new DatePickerField(LocalDate.now().withDayOfMonth(1));
+        dpStartDate.addDateChangeListener(this::reloadReport);
+
+        JLabel lblSeparator = new JLabel("-");
+        lblSeparator.setFont(ThemeConfig.FONT_BODY_BOLD);
+        lblSeparator.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        dpEndDate = new DatePickerField(LocalDate.now());
+        dpEndDate.addDateChangeListener(this::reloadReport);
+
+        dateGroup.add(lblTanggal);
+        dateGroup.add(dpStartDate);
+        dateGroup.add(lblSeparator);
+        dateGroup.add(dpEndDate);
 
         bar.add(cmbJenisLaporan, "height 36!");
-        bar.add(spnStartDate, "height 36!");
-        bar.add(spnEndDate, "height 36!");
-        bar.add(btnTampilkan, "height 36!");
+        bar.add(dateGroup);
         add(bar, "growx");
     }
-
+    
     private void initPreviewCard() {
         RoundedPanel card = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         card.setLayout(new BorderLayout(0, 10));
@@ -173,8 +165,8 @@ public class LaporanPenjualanPanel extends JPanel {
         String key = REPORT_KEYS[idx];
         controller.loadLaporan(
                 key,
-                getStartDateValue(),
-                getEndDateValue(),
+                dpStartDate.getApiDateString(),
+                dpEndDate.getApiDateString(),
                 result -> {
                     this.currentReport = result;
                     lblReportHeading.setText(result.getJudul() + " (" + result.getPeriode() + ")");
@@ -192,14 +184,15 @@ public class LaporanPenjualanPanel extends JPanel {
         String key = REPORT_KEYS[idx];
         controller.loadLaporan(
                 key,
-                getStartDateValue(),
-                getEndDateValue(),
+                dpStartDate.getApiDateString(),
+                dpEndDate.getApiDateString(),
                 result -> {
                     this.currentReport = result;
                     lblReportHeading.setText(result.getJudul() + " (" + result.getPeriode() + ")");
                     renderTable(result);
                 },
-                err -> { });
+                err -> {
+                });
     }
 
     private void renderTable(LaporanResult report) {
@@ -295,7 +288,8 @@ public class LaporanPenjualanPanel extends JPanel {
 
     private void exportToCsv() {
         if (currentReport == null || currentReport.getRows().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Tidak ada data laporan untuk diekspor.", "Data Kosong", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Tidak ada data laporan untuk diekspor.", "Data Kosong",
+                    JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         JFileChooser chooser = new JFileChooser();
@@ -304,7 +298,8 @@ public class LaporanPenjualanPanel extends JPanel {
             return;
         }
         File target = chooser.getSelectedFile();
-        try (PrintWriter out = new PrintWriter(new OutputStreamWriter(new FileOutputStream(target), StandardCharsets.UTF_8))) {
+        try (PrintWriter out = new PrintWriter(
+                new OutputStreamWriter(new FileOutputStream(target), StandardCharsets.UTF_8))) {
             out.println("sep=;");
             out.println(String.join(";", currentReport.getColumns()));
             for (JsonObject row : currentReport.getRows()) {
@@ -315,15 +310,18 @@ public class LaporanPenjualanPanel extends JPanel {
                 }
                 out.println(String.join(";", clean));
             }
-            JOptionPane.showMessageDialog(this, "Laporan CSV berhasil disimpan ke:\n" + target.getAbsolutePath(), "Ekspor CSV Sukses", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Laporan CSV berhasil disimpan ke:\n" + target.getAbsolutePath(),
+                    "Ekspor CSV Sukses", JOptionPane.INFORMATION_MESSAGE);
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Gagal menyimpan CSV: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Gagal menyimpan CSV: " + ex.getMessage(), "Error",
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 
     private void printToPdf() {
         if (currentReport == null || currentReport.getRows().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Tidak ada data laporan untuk disimpan.", "Data Kosong", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Tidak ada data laporan untuk disimpan.", "Data Kosong",
+                    JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         JFileChooser chooser = new JFileChooser();
@@ -337,9 +335,11 @@ public class LaporanPenjualanPanel extends JPanel {
         }
         try {
             writeSimplePdf(target, currentReport);
-            JOptionPane.showMessageDialog(this, "Laporan PDF berhasil disimpan ke:\n" + target.getAbsolutePath(), "Simpan PDF Sukses", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Laporan PDF berhasil disimpan ke:\n" + target.getAbsolutePath(),
+                    "Simpan PDF Sukses", JOptionPane.INFORMATION_MESSAGE);
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Gagal menyimpan PDF: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Gagal menyimpan PDF: " + ex.getMessage(), "Error",
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 
