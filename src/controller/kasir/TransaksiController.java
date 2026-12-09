@@ -127,15 +127,26 @@ public class TransaksiController {
             String sampaiTanggalStr) {
         LocalDate dari = parseDateOrNull(dariTanggalStr, "Dari tanggal");
         LocalDate sampai = parseDateOrNull(sampaiTanggalStr, "Sampai tanggal");
+        applyFilter(noNotaQuery, metode, dari, sampai);
+    }
+
+    /**
+     * Menerapkan filter riwayat transaksi (pencarian nota/customer, metode, dan objek tanggal).
+     */
+    public void applyFilter(
+            String keywordQuery,
+            String metode,
+            LocalDate dari,
+            LocalDate sampai) {
         if (dari != null && sampai != null && dari.isAfter(sampai)) {
             throw new IllegalArgumentException("'Dari tanggal' tidak boleh lebih besar dari 'Sampai tanggal'.");
         }
 
-        String cleanedNota = noNotaQuery != null ? noNotaQuery.trim() : "";
-        if (cleanedNota.startsWith("#")) {
-            cleanedNota = cleanedNota.substring(1).trim();
+        String cleanedQuery = keywordQuery != null ? keywordQuery.trim() : "";
+        if (cleanedQuery.startsWith("#")) {
+            cleanedQuery = cleanedQuery.substring(1).trim();
         }
-        this.filterNoNota = cleanedNota;
+        this.filterNoNota = cleanedQuery;
         this.filterMetode = metode != null ? metode : "Semua";
         this.filterDariTanggal = dari;
         this.filterSampaiTanggal = sampai;

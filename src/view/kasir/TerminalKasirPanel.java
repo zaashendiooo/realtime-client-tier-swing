@@ -1,6 +1,8 @@
 package view.kasir;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import common.layout.ResponsiveBreakpoints;
+import common.layout.ResponsiveBreakpoints.BreakpointCategory;
 import common.layout.WrapLayout;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
@@ -41,9 +43,11 @@ import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
 /**
- * Layar utama Terminal Kasir (Tata Letak 2 Zona: Katalog Kiri 68-72% & Keranjang Kanan 28-32%).
- * Mendukung shortcut keyboard F2 (fokus pencarian), F9 (Bayar & Kirim ke Barista),
- * ScrollableGridPanel + WrapLayout responsif tanpa clipping, dan 3 breakpoint adaptif.
+ * Layar utama Terminal Kasir dengan UI Responsif 6-Threshold ({@link ResponsiveBreakpoints}):
+ * - Desktop Large (&gt; 1400): Katalog 4 kolom (kiri) + Keranjang 340px (kanan)
+ * - Desktop Standard (1201 - 1400): Katalog 3 kolom (kiri) + Keranjang 315px (kanan)
+ * - Desktop Small (993 - 1200): Katalog 2 kolom (kiri) + Keranjang 295px (kanan)
+ * - Intermediate / Split / Compact (&lt;= 992): Tata letak vertikal tersusun (Katalog di atas, Keranjang penuh di bawah)
  */
 public class TerminalKasirPanel extends JPanel {
 
@@ -52,10 +56,12 @@ public class TerminalKasirPanel extends JPanel {
     private final KasirController controller;
     private final Consumer<Transaksi> onTransactionCompleted;
 
+    private JPanel topControlsPanel;
     private JLabel lblTitle;
     private JLabel lblSubtitle;
     private RoundedPanel searchContainer;
     private JTextField txtSearch;
+    private JPanel pillsPanel;
     private final Map<String, ThemeConfig.RoundedButton> categoryPills = new LinkedHashMap<>();
     private JPanel catalogHeader;
     private JLabel lblCatalogCount;
@@ -64,7 +70,12 @@ public class TerminalKasirPanel extends JPanel {
 
     private JPanel leftCatalogZone;
     private KeranjangPanel keranjangPanel;
-    private boolean cartDockedBottom = false;
+    private JPanel sideBySideStage;
+    private JScrollPane outerStackedScroll;
+    private ScrollableStackedPanel stackedStage;
+
+    private BreakpointCategory currentCategory = null;
+    private int cardPreferredWidth = 196;
     private int renderedCardCount = 0;
     private boolean backendOffline = false;
     private String lastOfflineError = "";
@@ -75,11 +86,12 @@ public class TerminalKasirPanel extends JPanel {
         this.onTransactionCompleted = onTransactionCompleted;
 
         setBackground(ThemeConfig.BG_CANVAS);
-        setLayout(new BorderLayout(16, 0));
-        setBorder(new EmptyBorder(16, 20, 16, 20));
+        setLayout(new BorderLayout());
 
         initLeftCatalogZone();
         initRightCartZone();
+        initLayoutContainers();
+        rebuildLayout(1280);
         bindShortcuts();
         bindResponsiveResize();
 
@@ -91,12 +103,11 @@ public class TerminalKasirPanel extends JPanel {
         leftCatalogZone = new JPanel(new BorderLayout(0, 8));
         leftCatalogZone.setOpaque(false);
 
-        // Kontrol atas zona katalog dengan lebar terkunci mengikuti lebar leftCatalogZone
-        JPanel topControlsPanel = new JPanel(new MigLayout("wrap 1, insets 0, gapy 8, fillx", "[0:0, grow, fill]"));
+        topControlsPanel = new JPanel(new MigLayout("wrap 1, insets 0, gapy 8, hidemode 3, fillx", "[0:0, grow, fill]"));
         topControlsPanel.setOpaque(false);
 
         // 1. Header Judul & Subjudul
-        JPanel headerPanel = new JPanel(new MigLayout("wrap 1, insets 0, gap 2"));
+        JPanel headerPanel = new JPanel(new MigLayout("wrap 1, insets 0, gap 2, hidemode 3, fillx", "[0:0, grow, fill]"));
         headerPanel.setOpaque(false);
 
         lblTitle = new JLabel("Terminal Kasir");
@@ -107,8 +118,8 @@ public class TerminalKasirPanel extends JPanel {
         lblSubtitle.setFont(ThemeConfig.FONT_SUBTITLE);
         lblSubtitle.setForeground(ThemeConfig.TEXT_SECONDARY);
 
-        headerPanel.add(lblTitle);
-        headerPanel.add(lblSubtitle);
+        headerPanel.add(lblTitle, "growx");
+        headerPanel.add(lblSubtitle, "growx");
         topControlsPanel.add(headerPanel, "growx");
 
         // 2. Search Bar (tinggi 42px, rounded 10px, badge F2)
@@ -171,7 +182,7 @@ public class TerminalKasirPanel extends JPanel {
         topControlsPanel.add(searchContainer, "growx, height 42!");
 
         // 3. Category Filter Pills
-        JPanel pillsPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 4));
+        pillsPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 4));
         pillsPanel.setOpaque(false);
 
         for (String cat : CATEGORIES) {
@@ -191,7 +202,7 @@ public class TerminalKasirPanel extends JPanel {
         updateCategoryPillStyles();
         topControlsPanel.add(pillsPanel, "growx");
 
-        // 4. Header Katalog ("Katalog menu" kiri, "12 menu" kanan dengan margin aman dari tepi)
+        // 4. Header Katalog ("Katalog menu" kiri, "12 menu" kanan dengan margin aman)
         catalogHeader = new JPanel(new BorderLayout(12, 0));
         catalogHeader.setOpaque(false);
         catalogHeader.setBorder(new EmptyBorder(4, 2, 4, 12));
@@ -210,7 +221,7 @@ public class TerminalKasirPanel extends JPanel {
 
         leftCatalogZone.add(topControlsPanel, BorderLayout.NORTH);
 
-        // 5. Grid Kartu Menu (ScrollableGridPanel + WrapLayout agar lebar grid selalu mengikuti viewport)
+        // 5. Grid Kartu Menu
         cardsGridPanel = new ScrollableGridPanel();
         cardsGridPanel.setBackground(ThemeConfig.BG_CANVAS);
         cardsGridPanel.setBorder(new EmptyBorder(0, 0, 12, 8));
@@ -226,11 +237,11 @@ public class TerminalKasirPanel extends JPanel {
             @Override
             public void componentResized(ComponentEvent e) {
                 cardsGridPanel.revalidate();
+                pillsPanel.revalidate();
             }
         });
 
         leftCatalogZone.add(catalogScrollPane, BorderLayout.CENTER);
-        add(leftCatalogZone, BorderLayout.CENTER);
     }
 
     private void initRightCartZone() {
@@ -243,8 +254,21 @@ public class TerminalKasirPanel extends JPanel {
                         onTransactionCompleted.accept(savedTrx);
                     }
                 });
-        keranjangPanel.setPreferredSize(new Dimension(308, 0));
-        add(keranjangPanel, BorderLayout.EAST);
+    }
+
+    private void initLayoutContainers() {
+        sideBySideStage = new JPanel();
+        sideBySideStage.setBackground(ThemeConfig.BG_CANVAS);
+
+        stackedStage = new ScrollableStackedPanel();
+        stackedStage.setBackground(ThemeConfig.BG_CANVAS);
+
+        outerStackedScroll = new JScrollPane(stackedStage);
+        outerStackedScroll.setBorder(null);
+        outerStackedScroll.getViewport().setBackground(ThemeConfig.BG_CANVAS);
+        outerStackedScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        outerStackedScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        outerStackedScroll.getVerticalScrollBar().setUnitIncrement(18);
     }
 
     private void bindShortcuts() {
@@ -271,50 +295,120 @@ public class TerminalKasirPanel extends JPanel {
             @Override
             public void componentResized(ComponentEvent e) {
                 Window win = SwingUtilities.getWindowAncestor(TerminalKasirPanel.this);
-                int refWidth = win != null ? win.getWidth() : getWidth();
-                applyResponsiveBreakpoint(refWidth);
+                int refWidth = win != null ? ResponsiveBreakpoints.computeInnerWidth(win) : getWidth();
+                if (refWidth > 0) {
+                    rebuildLayout(refWidth);
+                }
             }
         });
     }
 
-    public void applyResponsiveBreakpoint(int windowWidth) {
-        if (windowWidth >= 1150) {
-            lblTitle.setFont(ThemeConfig.FONT_TITLE);
-            setBorder(new EmptyBorder(16, 20, 16, 20));
-            dockCartEast(308);
-        } else if (windowWidth >= 850) {
-            lblTitle.setFont(ThemeConfig.FONT_TITLE);
-            setBorder(new EmptyBorder(14, 16, 14, 16));
-            dockCartEast(290);
-        } else if (windowWidth >= 680) {
-            lblTitle.setFont(ThemeConfig.FONT_TITLE_COMPACT);
-            setBorder(new EmptyBorder(12, 14, 12, 14));
-            dockCartEast(260);
-        } else {
-            lblTitle.setFont(ThemeConfig.FONT_TITLE_COMPACT);
-            setBorder(new EmptyBorder(10, 12, 10, 12));
-            dockCartSouth(290);
+    /**
+     * Backward-compatible alias untuk {@link #rebuildLayout(int)}.
+     */
+    public void applyResponsiveBreakpoint(int innerWidth) {
+        rebuildLayout(innerWidth);
+    }
+
+    /**
+     * Menyusun ulang layout Katalog + Keranjang sesuai 6 threshold {@link ResponsiveBreakpoints}.
+     */
+    public void rebuildLayout(int innerWidth) {
+        BreakpointCategory nextCat = ResponsiveBreakpoints.getCategory(innerWidth);
+        int targetCardWidth = resolveCardWidth(nextCat);
+
+        lblTitle.setFont(nextCat.ordinal() <= BreakpointCategory.INTERMEDIATE.ordinal()
+                ? ThemeConfig.FONT_TITLE_COMPACT
+                : ThemeConfig.FONT_TITLE);
+        lblSubtitle.setVisible(nextCat != BreakpointCategory.COMPACT);
+
+        boolean categoryChanged = currentCategory != nextCat;
+        boolean cardWidthChanged = cardPreferredWidth != targetCardWidth;
+        currentCategory = nextCat;
+        cardPreferredWidth = targetCardWidth;
+
+        if (categoryChanged) {
+            removeAll();
+            sideBySideStage.removeAll();
+            stackedStage.removeAll();
+
+            if (nextCat == BreakpointCategory.DESKTOP_LARGE) {
+                sideBySideStage.setLayout(new MigLayout(
+                        "fill, insets 16 20 16 20, gap 16",
+                        "[0:0, grow, fill][340!]",
+                        "[0:0, grow, fill]"));
+                keranjangPanel.setPreferredSize(new Dimension(340, 0));
+                keranjangPanel.setMinimumSize(new Dimension(340, 420));
+                leftCatalogZone.setMinimumSize(new Dimension(0, 0));
+                sideBySideStage.add(leftCatalogZone, "grow");
+                sideBySideStage.add(keranjangPanel, "growy");
+                add(sideBySideStage, BorderLayout.CENTER);
+            } else if (nextCat == BreakpointCategory.DESKTOP_STANDARD) {
+                sideBySideStage.setLayout(new MigLayout(
+                        "fill, insets 16 20 16 20, gap 16",
+                        "[0:0, grow, fill][315!]",
+                        "[0:0, grow, fill]"));
+                keranjangPanel.setPreferredSize(new Dimension(315, 0));
+                keranjangPanel.setMinimumSize(new Dimension(315, 420));
+                leftCatalogZone.setMinimumSize(new Dimension(0, 0));
+                sideBySideStage.add(leftCatalogZone, "grow");
+                sideBySideStage.add(keranjangPanel, "growy");
+                add(sideBySideStage, BorderLayout.CENTER);
+            } else if (nextCat == BreakpointCategory.DESKTOP_SMALL) {
+                sideBySideStage.setLayout(new MigLayout(
+                        "fill, insets 14 16 14 16, gap 14",
+                        "[0:0, grow, fill][295!]",
+                        "[0:0, grow, fill]"));
+                keranjangPanel.setPreferredSize(new Dimension(295, 0));
+                keranjangPanel.setMinimumSize(new Dimension(295, 420));
+                leftCatalogZone.setMinimumSize(new Dimension(0, 0));
+                sideBySideStage.add(leftCatalogZone, "grow");
+                sideBySideStage.add(keranjangPanel, "growy");
+                add(sideBySideStage, BorderLayout.CENTER);
+            } else {
+                // Intermediate (769-992), Split (577-768), Compact (<=576):
+                // Tata letak vertikal tersusun (Katalog di atas, Keranjang penuh 100% di bawah)
+                stackedStage.setLayout(new MigLayout(
+                        "wrap 1, fillx, insets 12, gapy 14",
+                        "[0:0, grow, fill]"));
+                leftCatalogZone.setMinimumSize(new Dimension(0, 390));
+                keranjangPanel.setMinimumSize(new Dimension(0, 445));
+                keranjangPanel.setPreferredSize(null);
+                stackedStage.add(leftCatalogZone, "growx, h 395!");
+                stackedStage.add(keranjangPanel, "growx, h 445::");
+                add(outerStackedScroll, BorderLayout.CENTER);
+            }
         }
+
+        if (cardWidthChanged) {
+            renderCatalogCards();
+        }
+        pillsPanel.revalidate();
         cardsGridPanel.revalidate();
         revalidate();
+        repaint();
     }
 
-    private void dockCartEast(int width) {
-        if (cartDockedBottom) {
-            remove(keranjangPanel);
-            add(keranjangPanel, BorderLayout.EAST);
-            cartDockedBottom = false;
+    private static int resolveCardWidth(BreakpointCategory cat) {
+        switch (cat) {
+            case DESKTOP_LARGE:
+                return 184; // 4 kolom di > 1400px
+            case DESKTOP_STANDARD:
+                return 196; // 3 kolom di 1201-1400px
+            case DESKTOP_SMALL:
+                return 194; // 2 kolom di 993-1200px
+            case INTERMEDIATE:
+                return 196;
+            case SPLIT:
+                return 190;
+            case COMPACT:
+            default:
+                return 196;
         }
-        keranjangPanel.setPreferredSize(new Dimension(width, 0));
     }
 
-    private void dockCartSouth(int height) {
-        if (!cartDockedBottom) {
-            remove(keranjangPanel);
-            add(keranjangPanel, BorderLayout.SOUTH);
-            cartDockedBottom = true;
-        }
-        keranjangPanel.setPreferredSize(new Dimension(0, height));
+    public boolean isStackedVerticalLayout() {
+        return outerStackedScroll != null && outerStackedScroll.getParent() == this;
     }
 
     public void setServerStatusListener(BiConsumer<Boolean, String> listener) {
@@ -444,7 +538,7 @@ public class TerminalKasirPanel extends JPanel {
         } else {
             for (MenuItem item : menus) {
                 int avail = controller.getRemainingAvailableStock(item);
-                MenuCardPanel card = new MenuCardPanel(item, avail, this::openCustomizationModal);
+                MenuCardPanel card = new MenuCardPanel(item, avail, cardPreferredWidth, this::openCustomizationModal);
                 cardsGridPanel.add(card);
             }
         }
@@ -475,6 +569,10 @@ public class TerminalKasirPanel extends JPanel {
         return catalogScrollPane;
     }
 
+    public JPanel getLeftCatalogZone() {
+        return leftCatalogZone;
+    }
+
     public KeranjangPanel getKeranjangPanel() {
         return keranjangPanel;
     }
@@ -491,8 +589,8 @@ public class TerminalKasirPanel extends JPanel {
         if (available <= 0) {
             JOptionPane.showMessageDialog(
                     SwingUtilities.getWindowAncestor(this),
-                    "Stok menu '" + menu.getNamaMenu() + "' sedang habis atau seluruh sisa stok sudah berada di keranjang.",
-                    "Stok Habis",
+                    "Menu '" + menu.getNamaMenu() + "' sedang habis atau seluruh sisa stok sudah berada di keranjang.",
+                    "Menu Habis",
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -506,10 +604,6 @@ public class TerminalKasirPanel extends JPanel {
         dialog.setVisible(true);
     }
 
-    /**
-     * Panel grid pembungkus kartu menu yang mengimplementasikan Scrollable
-     * agar lebarnya selalu mengikuti lebar viewport JScrollPane (anti-overflow ke kanan).
-     */
     private static final class ScrollableGridPanel extends JPanel implements Scrollable {
 
         private ScrollableGridPanel() {
@@ -529,6 +623,34 @@ public class TerminalKasirPanel extends JPanel {
         @Override
         public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
             return Math.max(48, visibleRect.height - 24);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    private static final class ScrollableStackedPanel extends JPanel implements Scrollable {
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 24;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(64, visibleRect.height - 24);
         }
 
         @Override

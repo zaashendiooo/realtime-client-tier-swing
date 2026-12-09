@@ -1,5 +1,6 @@
 package view.kasir;
 
+import common.theme.MenuImageLoader;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import java.awt.BorderLayout;
@@ -15,6 +16,7 @@ import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -46,13 +48,18 @@ public class MenuCardPanel extends RoundedPanel {
     private PlusButton btnAdd;
 
     public MenuCardPanel(MenuItem menuItem, int availableStock, Consumer<MenuItem> onSelect) {
+        this(menuItem, availableStock, 196, onSelect);
+    }
+
+    public MenuCardPanel(MenuItem menuItem, int availableStock, int preferredWidth, Consumer<MenuItem> onSelect) {
         super(12, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         this.menuItem = menuItem;
         this.availableStock = Math.max(0, availableStock);
         this.onSelect = onSelect;
 
-        setPreferredSize(new Dimension(200, 240));
-        setMinimumSize(new Dimension(190, 230));
+        int safeW = Math.max(170, preferredWidth);
+        setPreferredSize(new Dimension(safeW, 250));
+        setMinimumSize(new Dimension(170, 242));
         setLayout(new BorderLayout(0, 8));
         setBorder(new EmptyBorder(10, 10, 10, 10));
 
@@ -62,11 +69,25 @@ public class MenuCardPanel extends RoundedPanel {
 
     private void initComponents() {
         boolean inStock = menuItem.isActive() && availableStock > 0;
+        BufferedImage menuPhoto = MenuImageLoader.getMenuImage(menuItem.getKodeMenu());
 
-        // 1. Bagian Atas — Area Visual (#F4ECE4, rounded 10px, tinggi tetap 98px)
-        artPanel = new RoundedPanel(10, ThemeConfig.PRIMARY_SAND_TINT, null, 0f);
+        // 1. Bagian Atas — Area Visual Foto Menu / Fallback Ikon (#F4ECE4, rounded 10px, tinggi 108px)
+        artPanel = new RoundedPanel(10, ThemeConfig.PRIMARY_SAND_TINT, null, 0f) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                if (menuPhoto != null) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    try {
+                        MenuImageLoader.paintCoverImage(g2, menuPhoto, getWidth(), getHeight(), 10, !inStock);
+                    } finally {
+                        g2.dispose();
+                    }
+                }
+            }
+        };
         artPanel.setLayout(new BorderLayout(0, 4));
-        artPanel.setPreferredSize(new Dimension(0, 98));
+        artPanel.setPreferredSize(new Dimension(0, 108));
         artPanel.setBorder(new EmptyBorder(8, 8, 8, 8));
 
         JPanel badgeBar = new JPanel(new BorderLayout(6, 0));
@@ -95,11 +116,12 @@ public class MenuCardPanel extends RoundedPanel {
         badgeBar.add(stockBadge, BorderLayout.WEST);
         badgeBar.add(catBadge, BorderLayout.EAST);
 
-        JLabel iconLabel = new JLabel(ThemeConfig.createCategoryArtIcon(menuItem.getKategori(), 38));
-        iconLabel.setHorizontalAlignment(JLabel.CENTER);
-
         artPanel.add(badgeBar, BorderLayout.NORTH);
-        artPanel.add(iconLabel, BorderLayout.CENTER);
+        if (menuPhoto == null) {
+            JLabel iconLabel = new JLabel(ThemeConfig.createCategoryArtIcon(menuItem.getKategori(), 38));
+            iconLabel.setHorizontalAlignment(JLabel.CENTER);
+            artPanel.add(iconLabel, BorderLayout.CENTER);
+        }
         add(artPanel, BorderLayout.NORTH);
 
         // 2. Bagian Tengah — Identitas Menu (Kode + Nama wrapped 2 baris DPI-safe)

@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import common.api.RealtimeEvent;
 import common.api.WebSocketClientHandler;
 import common.config.AppConfig;
+import common.layout.ResponsiveBreakpoints;
+import common.layout.WrapLayout;
 import common.session.UserSession;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
@@ -17,6 +19,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -94,20 +97,26 @@ public class MainFrame extends JFrame {
     private JPanel sidebarContainer;
     private JPanel brandHeader;
     private JPanel rightWrapper;
+    private JPanel rightTopStack;
     private JPanel topHeaderBar;
+    private JPanel compactTopNavBar;
     private JPanel brandTextPanel;
     private JLabel lblOutletInfo;
     private JButton btnSwitchAccount;
     private boolean compactSidebar = false;
 
     private final Map<String, NavItem> navItems = new LinkedHashMap<>();
+    private final Map<String, ThemeConfig.RoundedButton> compactNavButtons = new LinkedHashMap<>();
+    private JButton btnCompactLogin;
     private final Map<String, Component> navStruts = new LinkedHashMap<>();
     private final Map<Role, JLabel> sectionHeaders = new LinkedHashMap<>();
     private String activeCardKey = CARD_TERMINAL_KASIR;
 
     private JLabel lblBreadcrumb;
     private JLabel lblSyncStatus;
+    private JLabel lblDateSeparator;
     private JLabel lblDate;
+    private int lastInnerWidth = 1280;
     private ProfileChipPanel profileChip;
     private AvatarCircle avatarCircle;
     private JLabel lblUserName;
@@ -133,7 +142,7 @@ public class MainFrame extends JFrame {
     public MainFrame() {
         setTitle("ComPOS - Kopi Kenangan (3-Tier POS)");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(640, 540));
+        setMinimumSize(new Dimension(420, 560));
 
         // Pastikan tinggi jendela tidak melebihi area kerja layar (taskbar aman) pada 1280x720 / 1366x768
         Rectangle maxBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
@@ -281,20 +290,22 @@ public class MainFrame extends JFrame {
         rightWrapper.setBackground(ThemeConfig.BG_CANVAS);
 
         // Top Header Bar (56px identik dengan Brand Header)
-        topHeaderBar = new JPanel(new BorderLayout(16, 0));
+        topHeaderBar = new JPanel(new MigLayout(
+                "insets 0 20 0 20, gapx 10, hidemode 3, fillx, aligny center",
+                "[0:0, grow, fill][]",
+                "[55!, center]"));
         topHeaderBar.setBackground(ThemeConfig.SURFACE);
         topHeaderBar.setPreferredSize(new Dimension(0, 56));
         topHeaderBar.setMinimumSize(new Dimension(0, 56));
-        topHeaderBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT),
-                new EmptyBorder(0, 24, 0, 24)));
+        topHeaderBar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT));
 
         lblBreadcrumb = new JLabel("Ruang kerja  /  Terminal Kasir");
         lblBreadcrumb.setFont(ThemeConfig.FONT_BODY_BOLD);
         lblBreadcrumb.setForeground(ThemeConfig.TEXT_PRIMARY);
-        topHeaderBar.add(lblBreadcrumb, BorderLayout.WEST);
+        lblBreadcrumb.setMinimumSize(new Dimension(0, 20));
+        topHeaderBar.add(lblBreadcrumb, "growx");
 
-        JPanel topRight = new JPanel(new MigLayout("insets 0, gapx 12, aligny center", "[][][][]", "[55!, center]"));
+        JPanel topRight = new JPanel(new MigLayout("insets 0, gapx 10, hidemode 3, aligny center", "[][][][]", "[55!, center]"));
         topRight.setOpaque(false);
 
         lblSyncStatus = new JLabel("● Menghubungkan...");
@@ -357,12 +368,46 @@ public class MainFrame extends JFrame {
         profileChip.add(lblUserName);
         profileChip.add(roleBadge);
 
+        lblDateSeparator = createVerticalDot();
         topRight.add(lblSyncStatus);
-        topRight.add(createVerticalDot());
+        topRight.add(lblDateSeparator);
         topRight.add(lblDate);
         topRight.add(profileChip);
 
-        topHeaderBar.add(topRight, BorderLayout.EAST);
+        topHeaderBar.add(topRight);
+
+        compactTopNavBar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 4));
+        compactTopNavBar.setBackground(ThemeConfig.SURFACE);
+        compactTopNavBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT),
+                new EmptyBorder(4, 10, 4, 10)));
+        compactTopNavBar.setVisible(false);
+
+        for (NavItem item : navItems.values()) {
+            ThemeConfig.RoundedButton compactBtn = new ThemeConfig.RoundedButton(
+                    item.getLabelText(),
+                    ThemeConfig.BG_CANVAS,
+                    ThemeConfig.PRIMARY_SAND_HOVER,
+                    ThemeConfig.TEXT_PRIMARY,
+                    ThemeConfig.BORDER_SOFT,
+                    8);
+            compactBtn.setFont(ThemeConfig.FONT_META_BOLD);
+            compactBtn.setBorder(new EmptyBorder(5, 10, 5, 10));
+            compactBtn.addActionListener(e -> navigateTo(item.getKey()));
+            compactNavButtons.put(item.getKey(), compactBtn);
+            compactTopNavBar.add(compactBtn);
+        }
+
+        btnCompactLogin = ThemeConfig.createOutlineButton("Login", 8);
+        btnCompactLogin.setFont(ThemeConfig.FONT_META_BOLD);
+        btnCompactLogin.setBorder(new EmptyBorder(5, 10, 5, 10));
+        btnCompactLogin.addActionListener(e -> openLoginFrame());
+        compactTopNavBar.add(btnCompactLogin);
+
+        rightTopStack = new JPanel(new BorderLayout());
+        rightTopStack.setOpaque(false);
+        rightTopStack.add(topHeaderBar, BorderLayout.NORTH);
+        rightTopStack.add(compactTopNavBar, BorderLayout.SOUTH);
 
         // Center Content Area (CardLayout di dalam #FAF8F5)
         contentCardLayout = new CardLayout();
@@ -394,7 +439,7 @@ public class MainFrame extends JFrame {
         mainContentPanel.add(laporanPenjualanPanel, CARD_LAPORAN);
         mainContentPanel.add(kelolaPenggunaPanel, CARD_PENGGUNA);
 
-        rightWrapper.add(topHeaderBar, BorderLayout.NORTH);
+        rightWrapper.add(rightTopStack, BorderLayout.NORTH);
         rightWrapper.add(mainContentPanel, BorderLayout.CENTER);
     }
 
@@ -430,6 +475,10 @@ public class MainFrame extends JFrame {
             if (strut != null) {
                 strut.setVisible(allowed);
             }
+            ThemeConfig.RoundedButton compactBtn = compactNavButtons.get(item.getKey());
+            if (compactBtn != null) {
+                compactBtn.setVisible(allowed);
+            }
         }
 
         NavItem activeItem = navItems.get(activeCardKey);
@@ -438,6 +487,10 @@ public class MainFrame extends JFrame {
         }
         sidebarContainer.revalidate();
         sidebarContainer.repaint();
+        if (compactTopNavBar != null) {
+            compactTopNavBar.revalidate();
+            compactTopNavBar.repaint();
+        }
     }
 
     public void navigateTo(String cardKey) {
@@ -454,6 +507,14 @@ public class MainFrame extends JFrame {
 
         for (NavItem item : navItems.values()) {
             item.setActive(item.getKey().equals(cardKey));
+        }
+        for (Map.Entry<String, ThemeConfig.RoundedButton> entry : compactNavButtons.entrySet()) {
+            boolean isActive = entry.getKey().equals(cardKey);
+            if (isActive) {
+                entry.getValue().setColors(ThemeConfig.SECONDARY_TERRA, ThemeConfig.SECONDARY_TERRA_DARK, Color.WHITE, null);
+            } else {
+                entry.getValue().setColors(ThemeConfig.BG_CANVAS, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, ThemeConfig.BORDER_SOFT);
+            }
         }
 
         if (CARD_TRANSAKSI.equals(cardKey)) {
@@ -479,61 +540,103 @@ public class MainFrame extends JFrame {
     }
 
     /**
-     * ComponentAdapter responsif pada MainFrame untuk menerapkan 3 breakpoint utama:
-     * 1) Desktop Lebar (width >= 1150px): Sidebar 230px penuh.
-     * 2) Layar Sedang (850px <= width < 1150px): Sidebar menyusut ke 190px.
-     * 3) Layar Kecil / Split-Screen (width < 850px): Sidebar berubah ke mode compact 72px (ikon saja).
+     * ComponentAdapter responsif pada MainFrame menggunakan 6 threshold {@link ResponsiveBreakpoints}.
      */
     private void bindResponsiveResize() {
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                applyResponsiveBreakpoints(getWidth());
+                int innerWidth = ResponsiveBreakpoints.computeInnerWidth(MainFrame.this);
+                applyResponsiveBreakpoints(innerWidth > 0 ? innerWidth : getWidth());
             }
         });
     }
 
-    public void applyResponsiveBreakpoints(int windowWidth) {
-        boolean shouldCompact = windowWidth < 850;
-        int sidebarWidth;
-        if (windowWidth >= 1150) {
-            sidebarWidth = 220;
-        } else if (windowWidth >= 850) {
-            sidebarWidth = 190;
-        } else {
-            sidebarWidth = 72;
+    public void applyResponsiveBreakpoints(int innerWidth) {
+        this.lastInnerWidth = Math.max(0, innerWidth);
+        boolean isCompactView = innerWidth <= ResponsiveBreakpoints.COMPACT_VIEW_MAX;
+        boolean isSplitView = innerWidth > ResponsiveBreakpoints.COMPACT_VIEW_MAX
+                && innerWidth <= ResponsiveBreakpoints.SPLIT_VIEW_MAX;
+        boolean isIntermediateView = innerWidth > ResponsiveBreakpoints.SPLIT_VIEW_MAX
+                && innerWidth <= ResponsiveBreakpoints.INTERMEDIATE_VIEW_MAX;
+
+        sidebarContainer.setVisible(!isCompactView);
+        if (compactTopNavBar != null) {
+            compactTopNavBar.setVisible(isCompactView);
+            compactTopNavBar.revalidate();
         }
 
-        sidebarContainer.setPreferredSize(new Dimension(sidebarWidth, 0));
-        if (!shouldCompact) {
-            lblOutletInfo.setText(formatOutletHtml(windowWidth >= 1150 ? 168 : 144));
+        int sidebarWidth;
+        if (isCompactView) {
+            sidebarWidth = 0;
+        } else if (isSplitView) {
+            sidebarWidth = 72;
+        } else if (isIntermediateView) {
+            sidebarWidth = 185;
+        } else {
+            sidebarWidth = 220;
         }
-        if (compactSidebar != shouldCompact) {
-            compactSidebar = shouldCompact;
-            brandTextPanel.setVisible(!shouldCompact);
-            brandHeader.setLayout(shouldCompact
+        sidebarContainer.setPreferredSize(new Dimension(sidebarWidth, 0));
+
+        boolean iconOnlySidebar = isSplitView;
+        if (!iconOnlySidebar && !isCompactView) {
+            lblOutletInfo.setText(formatOutletHtml(isIntermediateView ? 138 : 168));
+            lblOutletInfo.setVisible(true);
+        } else {
+            lblOutletInfo.setVisible(false);
+        }
+
+        if (compactSidebar != iconOnlySidebar) {
+            compactSidebar = iconOnlySidebar;
+            brandTextPanel.setVisible(!iconOnlySidebar);
+            brandHeader.setLayout(iconOnlySidebar
                     ? new MigLayout("insets 0, hidemode 3, align center center", "[36!]", "[55!, center]")
                     : new MigLayout("insets 0 14 0 14, gapx 10, hidemode 3, aligny center", "[36!][grow, fill]", "[55!, center]"));
             brandHeader.revalidate();
-            lblOutletInfo.setVisible(!shouldCompact);
-            btnSwitchAccount.setText(shouldCompact ? "Login" : "Ganti Akun / Login");
+
+            if (iconOnlySidebar) {
+                btnSwitchAccount.setText("");
+                btnSwitchAccount.setIcon(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.LOGOUT, 17, ThemeConfig.TEXT_PRIMARY));
+                btnSwitchAccount.setToolTipText("Ganti Akun / Login");
+            } else {
+                btnSwitchAccount.setText("Ganti Akun / Login");
+                btnSwitchAccount.setIcon(null);
+                btnSwitchAccount.setToolTipText(null);
+            }
+
             for (NavItem item : navItems.values()) {
-                item.setCompactMode(shouldCompact);
+                item.setCompactMode(iconOnlySidebar);
             }
             applyRolePermissions(UserSession.getCurrentUser().getRole());
         }
 
-        terminalKasirPanel.applyResponsiveBreakpoint(windowWidth);
-        riwayatTransaksiPanel.applyResponsiveBreakpoint(windowWidth);
-        antreanBaristaPanel.applyResponsiveBreakpoint(windowWidth);
-        ketersediaanStokPanel.applyResponsiveBreakpoint(windowWidth);
-        dashboardManagerPanel.applyResponsiveBreakpoint(windowWidth);
-        masterMenuPanel.applyResponsiveBreakpoint(windowWidth);
-        laporanPenjualanPanel.applyResponsiveBreakpoint(windowWidth);
-        kelolaPenggunaPanel.applyResponsiveBreakpoint(windowWidth);
+        boolean showDate = innerWidth > ResponsiveBreakpoints.INTERMEDIATE_VIEW_MAX;
+        boolean showFullUserName = innerWidth > ResponsiveBreakpoints.SPLIT_VIEW_MAX;
+        lblDate.setVisible(showDate);
+        if (lblDateSeparator != null) {
+            lblDateSeparator.setVisible(showDate);
+        }
+        lblUserName.setVisible(showFullUserName);
+        topHeaderBar.setLayout(new MigLayout(
+                (innerWidth <= ResponsiveBreakpoints.SPLIT_VIEW_MAX ? "insets 0 12 0 12" : "insets 0 20 0 20")
+                        + ", gapx 10, hidemode 3, fillx, aligny center",
+                "[0:0, grow, fill][]",
+                "[55!, center]"));
+        updateSyncIndicator();
+
+        terminalKasirPanel.rebuildLayout(innerWidth);
+        riwayatTransaksiPanel.rebuildLayout(innerWidth);
+        antreanBaristaPanel.applyResponsiveBreakpoint(innerWidth);
+        ketersediaanStokPanel.applyResponsiveBreakpoint(innerWidth);
+        dashboardManagerPanel.applyResponsiveBreakpoint(innerWidth);
+        masterMenuPanel.applyResponsiveBreakpoint(innerWidth);
+        laporanPenjualanPanel.applyResponsiveBreakpoint(innerWidth);
+        kelolaPenggunaPanel.applyResponsiveBreakpoint(innerWidth);
 
         sidebarContainer.revalidate();
+        topHeaderBar.revalidate();
         revalidate();
+        repaint();
     }
 
     private void setPhpBackendOnline(Boolean online, String errorDetail) {
@@ -542,8 +645,12 @@ public class MainFrame extends JFrame {
     }
 
     private void updateSyncIndicator() {
+        boolean compactSync = lastInnerWidth <= ResponsiveBreakpoints.COMPACT_VIEW_MAX;
+        boolean splitSync = lastInnerWidth > ResponsiveBreakpoints.COMPACT_VIEW_MAX
+                && lastInnerWidth <= ResponsiveBreakpoints.SPLIT_VIEW_MAX;
+
         if (AppConfig.USE_MOCK_DATA) {
-            lblSyncStatus.setText("● Tersinkron (Mock)");
+            lblSyncStatus.setText(compactSync ? "●" : (splitSync ? "● Mock" : "● Tersinkron (Mock)"));
             lblSyncStatus.setForeground(ThemeConfig.WARNING);
             lblSyncStatus.setCursor(Cursor.getDefaultCursor());
             lblSyncStatus.setToolTipText("Mode fallback data lokal/mock aktif");
@@ -553,24 +660,24 @@ public class MainFrame extends JFrame {
         if (Boolean.TRUE.equals(phpBackendOnline)) {
             boolean wsConnected = WebSocketClientHandler.getInstance().isConnected();
             if (wsConnected) {
-                lblSyncStatus.setText("● Tersinkron (3-Tier Live • WS)");
+                lblSyncStatus.setText(compactSync ? "●" : (splitSync ? "● Live" : "● Tersinkron (3-Tier Live • WS)"));
                 lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
                 lblSyncStatus.setCursor(Cursor.getDefaultCursor());
                 lblSyncStatus.setToolTipText("Terhubung ke PHP (" + AppConfig.API_BASE_URL
                         + ") & WebSocket (" + AppConfig.WS_SERVER_URL + ")");
             } else {
-                lblSyncStatus.setText("● Tersinkron (3-Tier Live • WS Offline)");
+                lblSyncStatus.setText(compactSync ? "●" : (splitSync ? "● API" : "● Tersinkron (3-Tier Live • WS Offline)"));
                 lblSyncStatus.setForeground(ThemeConfig.SUCCESS);
                 lblSyncStatus.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 lblSyncStatus.setToolTipText("PHP API aktif, WebSocket offline. Jalankan 'node server.js' di port 3000 atau klik untuk hubungkan ulang.");
             }
         } else if (Boolean.FALSE.equals(phpBackendOnline)) {
-            lblSyncStatus.setText("● Server PHP Offline");
+            lblSyncStatus.setText(compactSync ? "●" : (splitSync ? "● Offline" : "● Server PHP Offline"));
             lblSyncStatus.setForeground(ThemeConfig.DANGER);
             lblSyncStatus.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             lblSyncStatus.setToolTipText("Klik untuk mencoba hubungkan ulang ke " + AppConfig.API_BASE_URL);
         } else {
-            lblSyncStatus.setText("● Menghubungkan...");
+            lblSyncStatus.setText(compactSync ? "●" : (splitSync ? "● Sync..." : "● Menghubungkan..."));
             lblSyncStatus.setForeground(ThemeConfig.WARNING);
             lblSyncStatus.setCursor(Cursor.getDefaultCursor());
             lblSyncStatus.setToolTipText("Menghubungkan ke " + AppConfig.API_BASE_URL);
@@ -803,6 +910,14 @@ public class MainFrame extends JFrame {
         return brandHeader;
     }
 
+    public JPanel getCompactTopNavBar() {
+        return compactTopNavBar;
+    }
+
+    public JLabel getLblBreadcrumb() {
+        return lblBreadcrumb;
+    }
+
     public JButton getBtnSwitchAccount() {
         return btnSwitchAccount;
     }
@@ -867,7 +982,7 @@ public class MainFrame extends JFrame {
     private static final class ProfileChipPanel extends JPanel {
 
         private ProfileChipPanel() {
-            super(new MigLayout("insets 5 6 5 10, gapx 8, aligny center", "[28!][][]", "[28!, center]"));
+            super(new MigLayout("insets 5 6 5 10, gapx 6, hidemode 3, aligny center", "[28!][][]", "[28!, center]"));
             setOpaque(false);
             setCursor(Cursor.getDefaultCursor());
         }

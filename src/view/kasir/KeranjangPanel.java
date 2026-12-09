@@ -33,10 +33,8 @@ import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
 /**
- * Panel Keranjang Belanja di sisi kanan Terminal Kasir.
- * Menampilkan item kustomisasi, total bayar langsung sesuai jumlah subtotal,
- * metode pembayaran Tunai (dengan kalkulasi kembalian real-time) & QRIS (nominal pas),
- * serta tombol Bayar & Kirim ke Barista (shortcut F9).
+ * Panel Keranjang Belanja di sisi kanan/bawah Terminal Kasir.
+ * Dibangun sepenuhnya dengan MigLayout anti-overlap di setiap ukuran jendela.
  */
 public class KeranjangPanel extends RoundedPanel {
 
@@ -47,6 +45,7 @@ public class KeranjangPanel extends RoundedPanel {
     private final Runnable onCartChanged;
     private final Consumer<Transaksi> onCheckoutSuccess;
 
+    private JPanel headerSection;
     private JLabel lblCountBadge;
     private JButton btnKosongkan;
     private JLabel lblInvoiceNo;
@@ -56,6 +55,7 @@ public class KeranjangPanel extends RoundedPanel {
     private JPanel centerContainer;
     private JPanel itemsListPanel;
 
+    private JPanel bottomSection;
     private JLabel lblItemCountVal;
     private JLabel lblTotalVal;
 
@@ -80,8 +80,10 @@ public class KeranjangPanel extends RoundedPanel {
         this.onCartChanged = onCartChanged;
         this.onCheckoutSuccess = onCheckoutSuccess;
 
-        setLayout(new BorderLayout(0, 10));
-        setBorder(new EmptyBorder(16, 16, 16, 16));
+        setLayout(new MigLayout(
+                "wrap 1, insets 16, gapy 10, fill",
+                "[0:0, grow, fill]",
+                "[][85:140:, grow, fill][]"));
 
         initHeader();
         initCenter();
@@ -90,10 +92,10 @@ public class KeranjangPanel extends RoundedPanel {
     }
 
     private void initHeader() {
-        JPanel header = new JPanel(new MigLayout("wrap 1, insets 0, gapy 4, fillx", "[grow, fill]"));
-        header.setOpaque(false);
+        headerSection = new JPanel(new MigLayout("wrap 1, insets 0, gapy 4, fillx", "[0:0, grow, fill]"));
+        headerSection.setOpaque(false);
 
-        JPanel topRow = new JPanel(new BorderLayout());
+        JPanel topRow = new JPanel(new BorderLayout(6, 0));
         topRow.setOpaque(false);
 
         JPanel titleGroup = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
@@ -161,11 +163,11 @@ public class KeranjangPanel extends RoundedPanel {
             }
         });
 
-        header.add(topRow, "growx");
-        header.add(lblInvoiceNo, "growx");
-        header.add(lblCustomer, "gapy 6, growx");
-        header.add(txtNamaPelanggan, "height 36!, growx");
-        add(header, BorderLayout.NORTH);
+        headerSection.add(topRow, "growx");
+        headerSection.add(lblInvoiceNo, "growx");
+        headerSection.add(lblCustomer, "gapy 4, growx");
+        headerSection.add(txtNamaPelanggan, "height 36!, growx");
+        add(headerSection, "growx");
     }
 
     private void initCenter() {
@@ -173,17 +175,17 @@ public class KeranjangPanel extends RoundedPanel {
         centerContainer = new JPanel(centerCards);
         centerContainer.setOpaque(false);
 
-        JPanel emptyState = new JPanel(new MigLayout("wrap 1, insets 14, align center center", "[center]"));
+        JPanel emptyState = new JPanel(new MigLayout("wrap 1, insets 8, align center center", "[center]"));
         emptyState.setOpaque(false);
-        JLabel emptyIcon = new JLabel(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.CART, 36, ThemeConfig.PRIMARY_SAND));
+        JLabel emptyIcon = new JLabel(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.CART, 32, ThemeConfig.PRIMARY_SAND));
         JLabel emptyTitle = new JLabel("Keranjang masih kosong");
         emptyTitle.setFont(ThemeConfig.FONT_MENU_NAME);
         emptyTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
-        JLabel emptySub = new JLabel("<html><center>Pilih menu Kopi Kenangan dari katalog<br>untuk memulai transaksi.</center></html>");
+        JLabel emptySub = new JLabel("<html><center>Pilih menu dari katalog untuk memulai.</center></html>");
         emptySub.setFont(ThemeConfig.FONT_META);
         emptySub.setForeground(ThemeConfig.TEXT_SECONDARY);
         emptyState.add(emptyIcon);
-        emptyState.add(emptyTitle, "gapy 6");
+        emptyState.add(emptyTitle, "gapy 4");
         emptyState.add(emptySub, "gapy 2");
 
         itemsListPanel = new JPanel();
@@ -199,46 +201,48 @@ public class KeranjangPanel extends RoundedPanel {
 
         centerContainer.add(emptyState, CARD_EMPTY);
         centerContainer.add(scroll, CARD_ITEMS);
-        add(centerContainer, BorderLayout.CENTER);
+        add(centerContainer, "grow");
     }
 
     private void initBottomSummary() {
-        JPanel bottom = new JPanel(new MigLayout("wrap 1, insets 0, gapy 7, fillx", "[grow, fill]"));
-        bottom.setOpaque(false);
+        bottomSection = new JPanel(new MigLayout("wrap 1, insets 0, gapy 7, fillx", "[0:0, grow, fill]"));
+        bottomSection.setOpaque(false);
 
         JPanel divider = new JPanel();
         divider.setPreferredSize(new Dimension(10, 1));
         divider.setBackground(ThemeConfig.BORDER_SOFT);
-        bottom.add(divider, "growx, height 1!");
+        bottomSection.add(divider, "growx, height 1!");
 
         lblItemCountVal = new JLabel("0 item");
         lblTotalVal = new JLabel("Rp 0");
 
-        bottom.add(createSummaryRow("Total Item", lblItemCountVal, false));
-        bottom.add(createSummaryRow("Total Bayar", lblTotalVal, true));
+        bottomSection.add(createSummaryRow("Total Item", lblItemCountVal, false), "growx");
+        bottomSection.add(createSummaryRow("Total Bayar", lblTotalVal, true), "growx");
 
         // Pilihan Metode Pembayaran (Tunai | QRIS)
-        JPanel methodRow = new JPanel(new MigLayout("insets 4 0 0 0, gap 8, fillx", "[grow, fill][grow, fill]"));
+        JPanel methodRow = new JPanel(new MigLayout("insets 4 0 0 0, gap 8, fillx", "[0:0, grow, fill][0:0, grow, fill]"));
         methodRow.setOpaque(false);
 
         btnTunai = new ThemeConfig.RoundedButton("Tunai", ThemeConfig.SECONDARY_TERRA, ThemeConfig.SECONDARY_TERRA_DARK, Color.WHITE, null, 10);
         btnQris = new ThemeConfig.RoundedButton("QRIS", ThemeConfig.SURFACE, ThemeConfig.PRIMARY_SAND_HOVER, ThemeConfig.TEXT_PRIMARY, ThemeConfig.BORDER_SOFT, 10);
-        btnTunai.setPreferredSize(new Dimension(100, 34));
-        btnQris.setPreferredSize(new Dimension(100, 34));
+        btnTunai.setMinimumSize(new Dimension(0, 34));
+        btnQris.setMinimumSize(new Dimension(0, 34));
+        btnTunai.setPreferredSize(new Dimension(80, 34));
+        btnQris.setPreferredSize(new Dimension(80, 34));
 
         btnTunai.addActionListener(e -> setPaymentMethod("Tunai"));
         btnQris.addActionListener(e -> setPaymentMethod("QRIS"));
 
-        methodRow.add(btnTunai);
-        methodRow.add(btnQris);
-        bottom.add(methodRow);
+        methodRow.add(btnTunai, "growx, height 34!");
+        methodRow.add(btnQris, "growx, height 34!");
+        bottomSection.add(methodRow, "growx");
 
         // Detail Input Tunai / Info QRIS
         paymentDetailCards = new CardLayout();
         paymentDetailContainer = new JPanel(paymentDetailCards);
         paymentDetailContainer.setOpaque(false);
 
-        JPanel tunaiBox = new JPanel(new MigLayout("wrap 1, insets 4 0 2 0, gapy 6, fillx", "[grow, fill]"));
+        JPanel tunaiBox = new JPanel(new MigLayout("wrap 1, insets 4 0 2 0, gapy 6, fillx", "[0:0, grow, fill]"));
         tunaiBox.setOpaque(false);
 
         JPanel cashInputRow = new JPanel(new BorderLayout(8, 0));
@@ -250,7 +254,8 @@ public class KeranjangPanel extends RoundedPanel {
         txtUangDiterima = new JTextField();
         txtUangDiterima.setFont(ThemeConfig.FONT_BODY_BOLD);
         txtUangDiterima.setHorizontalAlignment(JTextField.RIGHT);
-        txtUangDiterima.setPreferredSize(new Dimension(120, 34));
+        txtUangDiterima.setPreferredSize(new Dimension(110, 34));
+        txtUangDiterima.setMinimumSize(new Dimension(60, 34));
         txtUangDiterima.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Nominal tunai");
         txtUangDiterima.getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -271,7 +276,7 @@ public class KeranjangPanel extends RoundedPanel {
         cashInputRow.add(lblCash, BorderLayout.WEST);
         cashInputRow.add(txtUangDiterima, BorderLayout.CENTER);
 
-        JPanel quickRow = new JPanel(new MigLayout("insets 0, gap 6, fillx", "[grow, fill][grow, fill][grow, fill]"));
+        JPanel quickRow = new JPanel(new MigLayout("insets 0, gap 6, fillx", "[0:0, grow, fill][0:0, grow, fill][0:0, grow, fill]"));
         quickRow.setOpaque(false);
         JButton chipExact = createQuickCashChip("Uang Pas");
         chipExact.addActionListener(e -> txtUangDiterima.setText(String.valueOf(controller.getTotalBayar())));
@@ -279,9 +284,9 @@ public class KeranjangPanel extends RoundedPanel {
         chip50.addActionListener(e -> txtUangDiterima.setText("50000"));
         JButton chip100 = createQuickCashChip("100.000");
         chip100.addActionListener(e -> txtUangDiterima.setText("100000"));
-        quickRow.add(chipExact);
-        quickRow.add(chip50);
-        quickRow.add(chip100);
+        quickRow.add(chipExact, "growx, height 28!");
+        quickRow.add(chip50, "growx, height 28!");
+        quickRow.add(chip100, "growx, height 28!");
 
         JPanel changeRow = new JPanel(new BorderLayout());
         changeRow.setOpaque(false);
@@ -294,9 +299,9 @@ public class KeranjangPanel extends RoundedPanel {
         changeRow.add(lblChangeTitle, BorderLayout.WEST);
         changeRow.add(lblKembalianVal, BorderLayout.EAST);
 
-        tunaiBox.add(cashInputRow);
-        tunaiBox.add(quickRow);
-        tunaiBox.add(changeRow);
+        tunaiBox.add(cashInputRow, "growx");
+        tunaiBox.add(quickRow, "growx");
+        tunaiBox.add(changeRow, "growx");
 
         RoundedPanel qrisBox = new RoundedPanel(10, ThemeConfig.ACCENT_COBALT_SOFT, ThemeConfig.BORDER_SOFT, 1f);
         qrisBox.setLayout(new BorderLayout());
@@ -308,12 +313,13 @@ public class KeranjangPanel extends RoundedPanel {
 
         paymentDetailContainer.add(tunaiBox, "Tunai");
         paymentDetailContainer.add(qrisBox, "QRIS");
-        bottom.add(paymentDetailContainer);
+        bottomSection.add(paymentDetailContainer, "growx");
 
         // Tombol Utama Bayar & Kirim ke Barista (F9)
         btnBayar = new ThemeConfig.RoundedButton("", ThemeConfig.ACCENT_COBALT, ThemeConfig.ACCENT_COBALT_DARK, Color.WHITE, null, 12);
         btnBayar.setLayout(new BorderLayout());
-        btnBayar.setPreferredSize(new Dimension(200, 44));
+        btnBayar.setMinimumSize(new Dimension(0, 44));
+        btnBayar.setPreferredSize(new Dimension(180, 44));
         btnBayar.setBorder(new EmptyBorder(0, 14, 0, 12));
 
         JLabel lblPayText = new JLabel("Bayar & Kirim ke Barista");
@@ -335,8 +341,8 @@ public class KeranjangPanel extends RoundedPanel {
         btnBayar.add(f9Wrap, BorderLayout.EAST);
         btnBayar.addActionListener(e -> triggerCheckout());
 
-        bottom.add(btnBayar, "gapy 4, height 44!");
-        add(bottom, BorderLayout.SOUTH);
+        bottomSection.add(btnBayar, "gapy 4, growx, height 44!");
+        add(bottomSection, "growx");
     }
 
     private JButton createQuickCashChip(String text) {
@@ -349,6 +355,7 @@ public class KeranjangPanel extends RoundedPanel {
                 8);
         btn.setFont(ThemeConfig.FONT_META_BOLD);
         btn.setBorder(new EmptyBorder(4, 6, 4, 6));
+        btn.setMinimumSize(new Dimension(0, 28));
         btn.setPreferredSize(new Dimension(60, 28));
         return btn;
     }
@@ -409,15 +416,17 @@ public class KeranjangPanel extends RoundedPanel {
 
     private JPanel createCartItemRow(CartItem item, int index) {
         RoundedPanel row = new RoundedPanel(10, ThemeConfig.BG_CANVAS, ThemeConfig.BORDER_SOFT, 1f);
-        row.setLayout(new MigLayout("wrap 1, insets 10, gap 4, fillx", "[grow, fill]"));
+        row.setLayout(new MigLayout("wrap 1, insets 10, gap 4, fillx", "[0:0, grow, fill]"));
 
-        // Baris 1: Nama Menu + Tombol Hapus ×
+        // Baris 1: Nama Menu (ellipsis otomatis tanpa overflow) + Tombol Hapus ×
         JPanel top = new JPanel(new BorderLayout(6, 0));
         top.setOpaque(false);
 
-        JLabel lblName = new JLabel("<html><body style='width:175px;'>" + item.getMenuItem().getNamaMenu() + "</body></html>");
+        JLabel lblName = new JLabel(item.getMenuItem().getNamaMenu());
         lblName.setFont(ThemeConfig.FONT_BODY_BOLD);
         lblName.setForeground(ThemeConfig.TEXT_PRIMARY);
+        lblName.setToolTipText(item.getMenuItem().getNamaMenu());
+        lblName.setMinimumSize(new Dimension(0, 18));
 
         JButton btnRemove = new JButton("×");
         btnRemove.setFont(ThemeConfig.fontBold(15));
@@ -437,19 +446,20 @@ public class KeranjangPanel extends RoundedPanel {
 
         top.add(lblName, BorderLayout.CENTER);
         top.add(btnRemove, BorderLayout.EAST);
-        row.add(top);
+        row.add(top, "growx");
 
         // Baris 2: Ringkasan kustomisasi & catatan
         JLabel lblVariant = new JLabel(item.getRingkasanKustomisasi());
         lblVariant.setFont(ThemeConfig.FONT_META);
         lblVariant.setForeground(ThemeConfig.TEXT_SECONDARY);
-        row.add(lblVariant);
+        row.add(lblVariant, "growx");
 
         if (item.getCatatan() != null && !item.getCatatan().isBlank()) {
             JLabel lblNote = new JLabel("Catatan: " + item.getCatatan());
             lblNote.setFont(ThemeConfig.FONT_META);
             lblNote.setForeground(ThemeConfig.SECONDARY_TERRA);
-            row.add(lblNote);
+            lblNote.setToolTipText(item.getCatatan());
+            row.add(lblNote, "growx");
         }
 
         // Baris 3: Stepper - qty + dan Subtotal Item
@@ -496,7 +506,7 @@ public class KeranjangPanel extends RoundedPanel {
 
         bottomRow.add(stepper, BorderLayout.WEST);
         bottomRow.add(lblSub, BorderLayout.EAST);
-        row.add(bottomRow, "gapy 4");
+        row.add(bottomRow, "gapy 4, growx");
 
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height + 8));
         return row;
@@ -615,5 +625,17 @@ public class KeranjangPanel extends RoundedPanel {
 
     public JTextField getTxtNamaPelanggan() {
         return txtNamaPelanggan;
+    }
+
+    public JPanel getHeaderSectionPanel() {
+        return headerSection;
+    }
+
+    public JPanel getCenterSectionPanel() {
+        return centerContainer;
+    }
+
+    public JPanel getBottomSectionPanel() {
+        return bottomSection;
     }
 }

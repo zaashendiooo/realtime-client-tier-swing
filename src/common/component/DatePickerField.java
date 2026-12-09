@@ -2,13 +2,18 @@ package common.component;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import common.theme.ThemeConfig;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -18,6 +23,7 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -26,41 +32,52 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
-import java.awt.BasicStroke;
-import java.awt.Component;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import javax.swing.Icon;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 
 /**
- * Komponen input tanggal bergaya HTML <input type="date"> khusus Java Swing.
+ * Komponen input tanggal bergaya HTML {@code <input type="date">} khusus Java Swing.
+ * Mendukung mode wajib-isi (default Manager) maupun opsional-kosong ({@code allowEmpty = true} untuk filter Kasir).
  */
 public class DatePickerField extends JPanel {
 
     private static final DateTimeFormatter DISPLAY_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter API_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-    private static final Locale LOCALE_ID = new Locale("id", "ID");
+    private static final Locale LOCALE_ID = Locale.forLanguageTag("id-ID");
 
+    private final boolean allowEmpty;
     private final JTextField txtDate;
     private final JButton btnCalendar;
     private final JPopupMenu popup;
     private final List<Runnable> changeListeners = new ArrayList<>();
     private LocalDate selectedDate;
     private YearMonth currentMonth;
+    private boolean suppressDocumentEvents = false;
 
     public DatePickerField(LocalDate initialDate) {
+        this(initialDate, false);
+    }
+
+    public DatePickerField(LocalDate initialDate, boolean allowEmpty) {
+        this.allowEmpty = allowEmpty;
         setLayout(new BorderLayout());
         setOpaque(false);
 
-        this.selectedDate = initialDate != null ? initialDate : LocalDate.now();
-        this.currentMonth = YearMonth.from(this.selectedDate);
+        if (allowEmpty) {
+            this.selectedDate = initialDate;
+            this.currentMonth = YearMonth.from(initialDate != null ? initialDate : LocalDate.now());
+        } else {
+            this.selectedDate = initialDate != null ? initialDate : LocalDate.now();
+            this.currentMonth = YearMonth.from(this.selectedDate);
+        }
 
         txtDate = new JTextField(10);
         txtDate.setFont(ThemeConfig.FONT_BODY);
         txtDate.setPreferredSize(new Dimension(145, 36));
         txtDate.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "dd/MM/yyyy");
-        txtDate.setText(this.selectedDate.format(DISPLAY_FMT));
+        if (this.selectedDate != null) {
+            txtDate.setText(this.selectedDate.format(DISPLAY_FMT));
+        }
 
         btnCalendar = new JButton(createCalendarIcon());
         btnCalendar.setToolTipText("Pilih tanggal");
@@ -77,23 +94,77 @@ public class DatePickerField extends JPanel {
         txtDate.addActionListener(e -> {
             LocalDate before = selectedDate;
             parseManualInput();
-            if (!selectedDate.equals(before)) {
+            if (!Objects.equals(selectedDate, before)) {
                 fireDateChanged();
             }
         });
-        
+
         txtDate.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
             public void focusLost(java.awt.event.FocusEvent e) {
                 LocalDate before = selectedDate;
                 parseManualInput();
-                if (!selectedDate.equals(before)) {
+                if (!Objects.equals(selectedDate, before)) {
                     fireDateChanged();
                 }
             }
         });
 
+        if (allowEmpty) {
+            txtDate.getDocument().addDocumentListener(new DocumentListener() {
+                @Override
+                public void insertUpdate(DocumentEvent e) {
+                    onLiveTextChanged();
+                }
+
+                @Override
+                public void removeUpdate(DocumentEvent e) {
+                    onLiveTextChanged();
+                }
+
+                @Override
+                public void changedUpdate(DocumentEvent e) {
+                    onLiveTextChanged();
+                }
+            });
+        }
+
         add(txtDate, BorderLayout.CENTER);
+    }
+
+    private void onLiveTextChanged() {
+        if (suppressDocumentEvents) {
+            return;
+        }
+        String raw = txtDate.getText() != null ? txtDate.getText().trim() : "";
+        if (raw.isEmpty()) {
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            if (selectedDate != null) {
+                selectedDate = null;
+                fireDateChanged();
+            }
+            return;
+        }
+        if (raw.length() < 10) {
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            return;
+        }
+        if (raw.length() > 10) {
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, FlatClientProperties.OUTLINE_ERROR);
+            return;
+        }
+
+        LocalDate parsed = tryParseExact(raw);
+        if (parsed == null) {
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, FlatClientProperties.OUTLINE_ERROR);
+            return;
+        }
+        txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+        if (!Objects.equals(selectedDate, parsed)) {
+            selectedDate = parsed;
+            currentMonth = YearMonth.from(parsed);
+            fireDateChanged();
+        }
     }
 
     private Icon createCalendarIcon() {
@@ -105,14 +176,10 @@ public class DatePickerField extends JPanel {
                 g2.setColor(ThemeConfig.TEXT_SECONDARY);
                 g2.setStroke(new BasicStroke(1.4f));
 
-                // Kotak luar kalender
                 g2.drawRoundRect(x + 1, y + 3, 13, 11, 3, 3);
-                // Garis header atas
                 g2.drawLine(x + 1, y + 6, x + 14, y + 6);
-                // Dua pengait atas
                 g2.drawLine(x + 4, y + 1, x + 4, y + 4);
                 g2.drawLine(x + 11, y + 1, x + 11, y + 4);
-                // Titik tanggal
                 g2.fillRect(x + 4, y + 8, 2, 2);
                 g2.fillRect(x + 7, y + 8, 2, 2);
                 g2.fillRect(x + 10, y + 8, 2, 2);
@@ -152,7 +219,7 @@ public class DatePickerField extends JPanel {
             return;
         }
         parseManualInput();
-        currentMonth = YearMonth.from(selectedDate);
+        currentMonth = YearMonth.from(selectedDate != null ? selectedDate : LocalDate.now());
         rebuildCalendarPopup();
         popup.show(txtDate, 0, txtDate.getHeight() + 4);
     }
@@ -239,8 +306,24 @@ public class DatePickerField extends JPanel {
             grid.add(btnDay);
         }
 
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         footer.setOpaque(false);
+
+        if (allowEmpty) {
+            JButton btnClear = new JButton("Semua");
+            btnClear.setFont(ThemeConfig.FONT_META_BOLD);
+            btnClear.setForeground(ThemeConfig.TEXT_SECONDARY);
+            btnClear.setBorderPainted(false);
+            btnClear.setContentAreaFilled(false);
+            btnClear.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            btnClear.addActionListener(e -> {
+                clearDate();
+                popup.setVisible(false);
+                fireDateChanged();
+            });
+            footer.add(btnClear);
+        }
+
         JButton btnToday = new JButton("Hari Ini");
         btnToday.setFont(ThemeConfig.FONT_META_BOLD);
         btnToday.setForeground(ThemeConfig.SECONDARY_TERRA);
@@ -271,20 +354,49 @@ public class DatePickerField extends JPanel {
     }
 
     private void parseManualInput() {
-        String raw = txtDate.getText().trim();
+        String raw = txtDate.getText() != null ? txtDate.getText().trim() : "";
         if (raw.isEmpty()) {
+            if (allowEmpty) {
+                selectedDate = null;
+                txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            }
             return;
         }
+        LocalDate parsed = tryParseExact(raw);
+        if (parsed != null) {
+            selectedDate = parsed;
+            currentMonth = YearMonth.from(parsed);
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            setTextSilently(selectedDate.format(DISPLAY_FMT));
+        } else if (selectedDate != null) {
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            setTextSilently(selectedDate.format(DISPLAY_FMT));
+        } else if (allowEmpty) {
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            setTextSilently("");
+        }
+    }
+
+    private LocalDate tryParseExact(String raw) {
         try {
-            selectedDate = LocalDate.parse(raw, DISPLAY_FMT);
-            txtDate.setText(selectedDate.format(DISPLAY_FMT));
+            LocalDate d = LocalDate.parse(raw, DISPLAY_FMT);
+            return d.format(DISPLAY_FMT).equals(raw) ? d : null;
         } catch (DateTimeParseException ex1) {
             try {
-                selectedDate = LocalDate.parse(raw, API_FMT);
-                txtDate.setText(selectedDate.format(DISPLAY_FMT));
+                LocalDate d = LocalDate.parse(raw, API_FMT);
+                return d.format(API_FMT).equals(raw) ? d : null;
             } catch (DateTimeParseException ex2) {
-                txtDate.setText(selectedDate.format(DISPLAY_FMT));
+                return null;
             }
+        }
+    }
+
+    private void setTextSilently(String text) {
+        suppressDocumentEvents = true;
+        try {
+            txtDate.setText(text != null ? text : "");
+        } finally {
+            suppressDocumentEvents = false;
         }
     }
 
@@ -297,11 +409,34 @@ public class DatePickerField extends JPanel {
         if (date != null) {
             this.selectedDate = date;
             this.currentMonth = YearMonth.from(date);
-            this.txtDate.setText(date.format(DISPLAY_FMT));
+            txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+            setTextSilently(date.format(DISPLAY_FMT));
+        } else if (allowEmpty) {
+            clearDate();
         }
     }
 
+    public void clearDate() {
+        this.selectedDate = null;
+        txtDate.putClientProperty(FlatClientProperties.OUTLINE, null);
+        setTextSilently("");
+    }
+
+    public boolean isInputInvalid() {
+        String raw = txtDate.getText() != null ? txtDate.getText().trim() : "";
+        return !raw.isEmpty() && tryParseExact(raw) == null;
+    }
+
+    public void setErrorHighlight(boolean error) {
+        txtDate.putClientProperty(FlatClientProperties.OUTLINE, error ? FlatClientProperties.OUTLINE_ERROR : null);
+    }
+
     public String getApiDateString() {
-        return getDate().format(API_FMT);
+        LocalDate d = getDate();
+        return d != null ? d.format(API_FMT) : "";
+    }
+
+    public JTextField getTextField() {
+        return txtDate;
     }
 }

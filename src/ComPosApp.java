@@ -5,7 +5,9 @@ import common.api.ApiClient;
 import common.api.RealtimeEvent;
 import common.api.WebSocketClientHandler;
 import common.config.AppConfig;
+import common.layout.ResponsiveBreakpoints;
 import common.session.UserSession;
+import common.theme.MenuImageLoader;
 import common.theme.ThemeConfig;
 import controller.kasir.KasirController;
 import controller.kasir.TransaksiController;
@@ -33,6 +35,7 @@ import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 import view.MainFrame;
 import view.auth.LoginFrame;
+import view.kasir.KeranjangPanel;
 import view.kasir.KustomisasiMenuDialog;
 import view.kasir.MenuCardPanel;
 import view.kasir.RiwayatTransaksiPanel;
@@ -258,6 +261,11 @@ public final class ComPosApp {
         if (menus.size() != 12) {
             throw new AssertionError("Expected 12 live MySQL menus, got " + menus.size());
         }
+        for (MenuItem m : menus) {
+            if (MenuImageLoader.getMenuImage(m.getKodeMenu()) == null) {
+                throw new AssertionError("Missing or unreadable menu photo asset for " + m.getKodeMenu());
+            }
+        }
 
         TransaksiPageResponse page = new TransaksiApiClient().fetchTransaksiPage(1, 15, null, null, null, null);
         if (page.getItems().isEmpty() || page.getTotalItems() < 3) {
@@ -300,11 +308,17 @@ public final class ComPosApp {
             if (!"Budi Santoso".equals(savedCustomerTrx.getNamaPelanggan())) {
                 throw new AssertionError("Saved namaPelanggan mismatch: " + savedCustomerTrx.getNamaPelanggan());
             }
+            final String savedNota = savedCustomerTrx.getNoNota();
             TransaksiPageResponse filteredCustPage = trxApi.fetchTransaksiPage(
-                    1, 15, savedCustomerTrx.getNoNota(), "Tunai", LocalDate.now(), LocalDate.now());
+                    1, 15, savedNota, "Tunai", LocalDate.now(), LocalDate.now());
             if (filteredCustPage.getItems().isEmpty()
                     || !"Budi Santoso".equals(filteredCustPage.getItems().get(0).getNamaPelanggan())) {
                 throw new AssertionError("Fetched customer name mismatch from MySQL");
+            }
+            TransaksiPageResponse byCustomerNamePage = trxApi.fetchTransaksiPage(
+                    1, 15, "Budi Santoso", null, LocalDate.now(), LocalDate.now());
+            if (byCustomerNamePage.getItems().stream().noneMatch(t -> savedNota.equals(t.getNoNota()))) {
+                throw new AssertionError("Dual search by customer name 'Budi Santoso' failed");
             }
             if (!GraphicsEnvironment.isHeadless()) {
                 final Transaksi trxForReceipt = savedCustomerTrx;
@@ -592,16 +606,8 @@ public final class ComPosApp {
                 throw new AssertionError("Kasir failed returning to KASIR");
             }
 
-            // Verifikasi perataan garis 56px pada mode compact (< 850px) lalu kembalikan ke lebar semula
-            int originalW = mf.getWidth();
-            mf.applyResponsiveBreakpoints(760);
-            mf.validate();
-            if (mf.getBrandHeader().getHeight() != 56 || mf.getTopHeaderBar().getHeight() != 56) {
-                throw new AssertionError("Header height mismatch in compact mode: brand="
-                        + mf.getBrandHeader().getHeight() + ", top=" + mf.getTopHeaderBar().getHeight());
-            }
-            mf.applyResponsiveBreakpoints(originalW);
-            mf.validate();
+            // Verifikasi UI Responsif 6 threshold: 1440, 1280, 1024, 850, 680, 500
+            verifyResponsiveWidthsAcrossKasir(mf);
 
             // Verifikasi strict RBAC untuk BARISTA & MANAGER
             try {
@@ -751,6 +757,95 @@ public final class ComPosApp {
         uiSummary.append(", ui=LIVE(chipH=").append(mf.getProfileChip().getHeight())
                 .append(", status=").append(mf.getSyncStatusText())
                 .append(", viewportW=").append(viewportW)
-                .append(", row1Cols=3, cardsVerified=12, strictRBAC=OK)");
+                .append(", row1Cols=3, cardsVerified=12, photos=12, responsive6=OK, strictRBAC=OK)");
+    }
+
+    private static void verifyResponsiveWidthsAcrossKasir(MainFrame mf) {
+        int originalW = mf.getWidth();
+        int originalH = mf.getHeight();
+        int[] widths = {1440, 1280, 1024, 850, 680, 500};
+
+        TerminalKasirPanel tkp = mf.getTerminalKasirPanel();
+        KeranjangPanel kp = tkp.getKeranjangPanel();
+        RiwayatTransaksiPanel rtp = mf.getRiwayatTransaksiPanel();
+
+        for (int w : widths) {
+            mf.setSize(w, 720);
+            mf.applyResponsiveBreakpoints(w);
+            mf.validate();
+
+            // 1. Cek TopHeaderBar anti-overlap antara breadcrumb dan ProfileChip
+            Point chipLoc = SwingUtilities.convertPoint(
+                    mf.getProfileChip().getParent(),
+                    mf.getProfileChip().getLocation(),
+                    mf.getTopHeaderBar());
+            int breadRight = mf.getLblBreadcrumb().getX() + mf.getLblBreadcrumb().getWidth();
+            if (breadRight > chipLoc.x) {
+                throw new AssertionError("Header overlap at width " + w + ": breadcrumbRight="
+                        + breadRight + " > chipX=" + chipLoc.x);
+            }
+            if (mf.getTopHeaderBar().getHeight() != 56) {
+                throw new AssertionError("Expected topHeaderBar height 56 at width " + w
+                        + ", got " + mf.getTopHeaderBar().getHeight());
+            }
+
+            // 2. Cek Sidebar vs CompactTopNavBar
+            if (w <= ResponsiveBreakpoints.COMPACT_VIEW_MAX) {
+                if (mf.getSidebarContainer().isVisible() || !mf.getCompactTopNavBar().isVisible()) {
+                    throw new AssertionError("Expected compact top nav bar at width " + w);
+                }
+            } else {
+                if (!mf.getSidebarContainer().isVisible() || mf.getCompactTopNavBar().isVisible()) {
+                    throw new AssertionError("Expected left sidebar at width " + w);
+                }
+                if (mf.getBrandHeader().getHeight() != 56) {
+                    throw new AssertionError("Expected brandHeader height 56 at width " + w
+                            + ", got " + mf.getBrandHeader().getHeight());
+                }
+                Point swLoc = SwingUtilities.convertPoint(
+                        mf.getBtnSwitchAccount().getParent(),
+                        mf.getBtnSwitchAccount().getLocation(),
+                        mf.getSidebarContainer());
+                if (swLoc.x + mf.getBtnSwitchAccount().getWidth() > mf.getSidebarContainer().getWidth()) {
+                    throw new AssertionError("Sidebar switch button clipped at width " + w);
+                }
+            }
+
+            // 3. Cek TerminalKasirPanel & KeranjangPanel anti-overlap
+            if (w <= ResponsiveBreakpoints.INTERMEDIATE_VIEW_MAX) {
+                if (!tkp.isStackedVerticalLayout()) {
+                    throw new AssertionError("Expected stacked vertical layout at width " + w);
+                }
+                int catBottom = tkp.getLeftCatalogZone().getY() + tkp.getLeftCatalogZone().getHeight();
+                if (catBottom > kp.getY()) {
+                    throw new AssertionError("Catalog overlaps Cart in stacked mode at width " + w
+                            + ": catBottom=" + catBottom + " > cartY=" + kp.getY());
+                }
+            }
+            int hBot = kp.getHeaderSectionPanel().getY() + kp.getHeaderSectionPanel().getHeight();
+            int cTop = kp.getCenterSectionPanel().getY();
+            int cBot = cTop + kp.getCenterSectionPanel().getHeight();
+            int bTop = kp.getBottomSectionPanel().getY();
+            int bBot = bTop + kp.getBottomSectionPanel().getHeight();
+            if (hBot > cTop || cBot > bTop || bBot > kp.getHeight()) {
+                throw new AssertionError("Keranjang internal overlap at width " + w
+                        + ": hBot=" + hBot + ", cTop=" + cTop + ", cBot=" + cBot
+                        + ", bTop=" + bTop + ", bBot=" + bBot + ", kpH=" + kp.getHeight());
+            }
+
+            // 4. Cek RiwayatTransaksiPanel (filter bar tidak menabrak tabel/footer)
+            rtp.rebuildLayout(w);
+            rtp.validate();
+            int filterBot = rtp.getFilterBarPanel().getY() + rtp.getFilterBarPanel().getHeight();
+            int footerTop = rtp.getFooterPanel().getY();
+            if (filterBot >= footerTop) {
+                throw new AssertionError("RiwayatTransaksi layout collapse at width " + w
+                        + ": filterBot=" + filterBot + ", footerTop=" + footerTop);
+            }
+        }
+
+        mf.setSize(originalW, originalH);
+        mf.applyResponsiveBreakpoints(originalW);
+        mf.validate();
     }
 }

@@ -286,6 +286,7 @@ public final class ThemeConfig {
         USERS,
         SEARCH,
         CART,
+        LOGOUT,
         CAT_COFFEE,
         CAT_NON_COFFEE,
         CAT_FREEZY,
@@ -428,6 +429,17 @@ public final class ThemeConfig {
                         g2.draw(path);
                         g2.fill(new Ellipse2D.Double(s * 0.36, s * 0.74, s * 0.11, s * 0.11));
                         g2.fill(new Ellipse2D.Double(s * 0.68, s * 0.74, s * 0.11, s * 0.11));
+                        break;
+                    case LOGOUT:
+                        Path2D door = new Path2D.Double();
+                        door.moveTo(s * 0.46, s * 0.18);
+                        door.lineTo(s * 0.20, s * 0.18);
+                        door.lineTo(s * 0.20, s * 0.82);
+                        door.lineTo(s * 0.46, s * 0.82);
+                        g2.draw(door);
+                        g2.draw(new Line2D.Double(s * 0.42, s * 0.50, s * 0.84, s * 0.50));
+                        g2.draw(new Line2D.Double(s * 0.68, s * 0.34, s * 0.84, s * 0.50));
+                        g2.draw(new Line2D.Double(s * 0.68, s * 0.66, s * 0.84, s * 0.50));
                         break;
                 }
             } finally {

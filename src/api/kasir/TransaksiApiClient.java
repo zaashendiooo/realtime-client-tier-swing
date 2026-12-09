@@ -100,7 +100,9 @@ public class TransaksiApiClient {
             qs.append("&limit=").append(safeLimit);
 
             if (noNota != null && !noNota.trim().isEmpty()) {
-                qs.append("&no_nota=").append(URLEncoder.encode(noNota.trim(), StandardCharsets.UTF_8));
+                String encodedKeyword = URLEncoder.encode(noNota.trim(), StandardCharsets.UTF_8);
+                qs.append("&no_nota=").append(encodedKeyword);
+                qs.append("&q=").append(encodedKeyword);
             }
             if (metode != null && !metode.trim().isEmpty() && !"Semua".equalsIgnoreCase(metode.trim())) {
                 qs.append("&metode=").append(URLEncoder.encode(metode.trim(), StandardCharsets.UTF_8));
@@ -127,8 +129,9 @@ public class TransaksiApiClient {
         synchronized (MOCK_TRANSAKSI) {
             List<Transaksi> filtered = new ArrayList<>();
             for (Transaksi trx : MOCK_TRANSAKSI) {
-                boolean matchNota = notaQuery.isEmpty()
-                        || (trx.getNoNota() != null && trx.getNoNota().toLowerCase().contains(notaQuery));
+                boolean matchNotaOrCustomer = notaQuery.isEmpty()
+                        || (trx.getNoNota() != null && trx.getNoNota().toLowerCase().contains(notaQuery))
+                        || (trx.getNamaPelanggan() != null && trx.getNamaPelanggan().toLowerCase().contains(notaQuery));
                 boolean matchMetode = "Semua".equalsIgnoreCase(metodeQuery)
                         || metodeQuery.isEmpty()
                         || metodeQuery.equalsIgnoreCase(trx.getMetodePembayaran());
@@ -137,7 +140,7 @@ public class TransaksiApiClient {
                 boolean matchDari = dari == null || (trxDate != null && !trxDate.isBefore(dari));
                 boolean matchSampai = sampai == null || (trxDate != null && !trxDate.isAfter(sampai));
 
-                if (matchNota && matchMetode && matchDari && matchSampai) {
+                if (matchNotaOrCustomer && matchMetode && matchDari && matchSampai) {
                     filtered.add(trx);
                 }
             }
