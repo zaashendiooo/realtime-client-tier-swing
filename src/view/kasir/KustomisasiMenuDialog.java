@@ -22,6 +22,9 @@ import model.kasir.MenuItem;
 import net.miginfocom.swing.MigLayout;
 public class KustomisasiMenuDialog extends JDialog {
 
+    private static final Color AVAILABLE_BG = new Color(0xDC, 0xFC, 0xE7);
+    private static final Color AVAILABLE_BORDER = new Color(0xBB, 0xF7, 0xD0);
+
     private final MenuItem menuItem;
     private final int maxStock;
     private final Consumer<CartItem> onConfirm;
@@ -35,6 +38,7 @@ public class KustomisasiMenuDialog extends JDialog {
 
     private JPanel headerPanel;
     private RoundedPanel stockBadge;
+    private JLabel lblStock;
     private JTextField txtCatatan;
     private JLabel lblQty;
     private JButton btnMinus;
@@ -93,11 +97,11 @@ public class KustomisasiMenuDialog extends JDialog {
         left.add(lblName, "growx");
         left.add(lblDesc, "growx");
 
-        stockBadge = new RoundedPanel(8, ThemeConfig.PRIMARY_SAND_TINT, ThemeConfig.PRIMARY_SAND, 1f);
+        stockBadge = new RoundedPanel(8, AVAILABLE_BG, AVAILABLE_BORDER, 1f);
         stockBadge.setLayout(new FlowLayout(FlowLayout.CENTER, 10, 4));
-        JLabel lblStock = new JLabel("Stok: " + maxStock);
+        lblStock = new JLabel("Tersedia");
         lblStock.setFont(ThemeConfig.FONT_META_BOLD);
-        lblStock.setForeground(ThemeConfig.SECONDARY_TERRA);
+        lblStock.setForeground(ThemeConfig.SUCCESS);
         stockBadge.add(lblStock);
         stockBadge.setMinimumSize(stockBadge.getPreferredSize());
 
@@ -279,6 +283,10 @@ public class KustomisasiMenuDialog extends JDialog {
 
     public RoundedPanel getStockBadge() {
         return stockBadge;
+    }
+
+    public String getStockBadgeText() {
+        return lblStock != null ? lblStock.getText() : "";
     }
 
     private static final class OptionChip extends ThemeConfig.RoundedButton {

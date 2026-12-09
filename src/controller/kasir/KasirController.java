@@ -7,6 +7,7 @@ import common.session.UserSession;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 import model.kasir.CartItem;
@@ -118,6 +119,7 @@ public class KasirController {
                 result.add(item);
             }
         }
+        result.sort(Comparator.comparingInt(item -> getRemainingAvailableStock(item) > 0 ? 0 : 1));
         return result;
     }
 

@@ -34,12 +34,15 @@ import model.kasir.MenuItem;
  */
 public class MenuCardPanel extends RoundedPanel {
 
+    private static final Color AVAILABLE_BG = new Color(0xDC, 0xFC, 0xE7);
+
     private final MenuItem menuItem;
     private final int availableStock;
     private final Consumer<MenuItem> onSelect;
 
     private RoundedPanel artPanel;
     private RoundedPanel catBadge;
+    private JLabel lblStock;
     private PlusButton btnAdd;
 
     public MenuCardPanel(MenuItem menuItem, int availableStock, Consumer<MenuItem> onSelect) {
@@ -69,16 +72,14 @@ public class MenuCardPanel extends RoundedPanel {
         JPanel badgeBar = new JPanel(new BorderLayout(6, 0));
         badgeBar.setOpaque(false);
 
-        Color stockBg = inStock ? ThemeConfig.PRIMARY_SAND : ThemeConfig.DANGER;
-        Color stockFg = inStock ? ThemeConfig.TEXT_PRIMARY : Color.WHITE;
-        String stockText = !menuItem.isActive()
-                ? "Habis"
-                : (availableStock > 0 ? ("Stok " + availableStock) : "Stok 0");
+        Color stockBg = inStock ? AVAILABLE_BG : ThemeConfig.DANGER;
+        Color stockFg = inStock ? ThemeConfig.SUCCESS : Color.WHITE;
+        String stockText = inStock ? "Tersedia" : "Habis";
 
         RoundedPanel stockBadge = new RoundedPanel(8, stockBg, null, 0f);
         stockBadge.setLayout(new BorderLayout());
         stockBadge.setBorder(new EmptyBorder(3, 8, 3, 8));
-        JLabel lblStock = new JLabel(stockText);
+        lblStock = new JLabel(stockText);
         lblStock.setFont(ThemeConfig.fontBold(10));
         lblStock.setForeground(stockFg);
         stockBadge.add(lblStock, BorderLayout.CENTER);
@@ -137,7 +138,7 @@ public class MenuCardPanel extends RoundedPanel {
         }
 
         btnAdd = new PlusButton(inStock);
-        btnAdd.setToolTipText(inStock ? "Kustomisasi & tambah ke keranjang" : "Stok menu habis");
+        btnAdd.setToolTipText(inStock ? "Kustomisasi & tambah ke keranjang" : "Menu sedang habis");
         btnAdd.addActionListener(e -> triggerSelect());
 
         JPanel btnWrapper = new JPanel(new BorderLayout());
@@ -190,6 +191,10 @@ public class MenuCardPanel extends RoundedPanel {
 
     public JButton getAddButton() {
         return btnAdd;
+    }
+
+    public String getStockBadgeText() {
+        return lblStock != null ? lblStock.getText() : "";
     }
 
     /**

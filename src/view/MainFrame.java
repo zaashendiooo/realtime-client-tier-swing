@@ -92,6 +92,7 @@ public class MainFrame extends JFrame {
     private final BaristaController baristaController = new BaristaController();
 
     private JPanel sidebarContainer;
+    private JPanel brandHeader;
     private JPanel rightWrapper;
     private JPanel topHeaderBar;
     private JPanel brandTextPanel;
@@ -173,16 +174,20 @@ public class MainFrame extends JFrame {
         sidebarContainer.setPreferredSize(new Dimension(220, 0));
         sidebarContainer.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeConfig.BORDER_SOFT));
 
-        // 1. Brand Header (Atas)
-        JPanel brandHeader = new JPanel(new BorderLayout(10, 0));
+        // 1. Brand Header (Atas — tinggi identik 56px agar garis pembatas sejajar dengan TopHeaderBar)
+        brandHeader = new JPanel(new MigLayout(
+                "insets 0 14 0 14, gapx 10, hidemode 3, aligny center",
+                "[36!][grow, fill]",
+                "[55!, center]"));
         brandHeader.setBackground(ThemeConfig.SURFACE);
-        brandHeader.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT),
-                new EmptyBorder(10, 14, 10, 14)));
+        brandHeader.setPreferredSize(new Dimension(0, 56));
+        brandHeader.setMinimumSize(new Dimension(0, 56));
+        brandHeader.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT));
 
         RoundedPanel logoBox = new RoundedPanel(10, ThemeConfig.PRIMARY_SAND_TINT, ThemeConfig.PRIMARY_SAND, 1f);
         logoBox.setLayout(new BorderLayout());
         logoBox.setPreferredSize(new Dimension(36, 36));
+        logoBox.setMinimumSize(new Dimension(36, 36));
         JLabel lblLogoIcon = new JLabel(ThemeConfig.createVectorIcon(ThemeConfig.IconKind.BRAND_COFFEE, 21, ThemeConfig.SECONDARY_TERRA));
         lblLogoIcon.setHorizontalAlignment(SwingConstants.CENTER);
         logoBox.add(lblLogoIcon, BorderLayout.CENTER);
@@ -198,8 +203,8 @@ public class MainFrame extends JFrame {
         brandTextPanel.add(lblBrandTitle);
         brandTextPanel.add(lblBrandSub);
 
-        brandHeader.add(logoBox, BorderLayout.WEST);
-        brandHeader.add(brandTextPanel, BorderLayout.CENTER);
+        brandHeader.add(logoBox, "width 36!, height 36!");
+        brandHeader.add(brandTextPanel, "growx");
         sidebarContainer.add(brandHeader, BorderLayout.NORTH);
 
         // 2. Navigasi Vertikal (dibungkus JScrollPane tanpa border agar footer tidak terpotong)
@@ -275,10 +280,11 @@ public class MainFrame extends JFrame {
         rightWrapper = new JPanel(new BorderLayout());
         rightWrapper.setBackground(ThemeConfig.BG_CANVAS);
 
-        // Top Header Bar (~56px)
+        // Top Header Bar (56px identik dengan Brand Header)
         topHeaderBar = new JPanel(new BorderLayout(16, 0));
         topHeaderBar.setBackground(ThemeConfig.SURFACE);
         topHeaderBar.setPreferredSize(new Dimension(0, 56));
+        topHeaderBar.setMinimumSize(new Dimension(0, 56));
         topHeaderBar.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeConfig.BORDER_SOFT),
                 new EmptyBorder(0, 24, 0, 24)));
@@ -288,7 +294,7 @@ public class MainFrame extends JFrame {
         lblBreadcrumb.setForeground(ThemeConfig.TEXT_PRIMARY);
         topHeaderBar.add(lblBreadcrumb, BorderLayout.WEST);
 
-        JPanel topRight = new JPanel(new MigLayout("insets 0, gapx 12, aligny center", "[][][][]", "[56!, center]"));
+        JPanel topRight = new JPanel(new MigLayout("insets 0, gapx 12, aligny center", "[][][][]", "[55!, center]"));
         topRight.setOpaque(false);
 
         lblSyncStatus = new JLabel("● Menghubungkan...");
@@ -505,6 +511,10 @@ public class MainFrame extends JFrame {
         if (compactSidebar != shouldCompact) {
             compactSidebar = shouldCompact;
             brandTextPanel.setVisible(!shouldCompact);
+            brandHeader.setLayout(shouldCompact
+                    ? new MigLayout("insets 0, hidemode 3, align center center", "[36!]", "[55!, center]")
+                    : new MigLayout("insets 0 14 0 14, gapx 10, hidemode 3, aligny center", "[36!][grow, fill]", "[55!, center]"));
+            brandHeader.revalidate();
             lblOutletInfo.setVisible(!shouldCompact);
             btnSwitchAccount.setText(shouldCompact ? "Login" : "Ganti Akun / Login");
             for (NavItem item : navItems.values()) {
@@ -787,6 +797,10 @@ public class MainFrame extends JFrame {
 
     public JPanel getTopHeaderBar() {
         return topHeaderBar;
+    }
+
+    public JPanel getBrandHeader() {
+        return brandHeader;
     }
 
     public JButton getBtnSwitchAccount() {

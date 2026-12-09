@@ -99,6 +99,23 @@ public final class ComPosApp {
                 throw new AssertionError("Default user session mismatch");
             }
 
+            // Verifikasi stabilitas pengurutan menu Habis ke paling bawah katalog Kasir
+            KasirController sortCheck = new KasirController();
+            sortCheck.loadMenusSync();
+            List<MenuItem> initial = sortCheck.getFilteredMenus();
+            if (initial.size() >= 3) {
+                MenuItem secondItem = initial.get(1);
+                String depletedId = secondItem.getId();
+                sortCheck.applyRealtimeMenuStockUpdate(depletedId, 0, Boolean.TRUE);
+                List<MenuItem> sorted = sortCheck.getFilteredMenus();
+                if (!depletedId.equals(sorted.get(sorted.size() - 1).getId())) {
+                    throw new AssertionError("Expected depleted menu " + depletedId + " sorted to bottom");
+                }
+                if (sortCheck.getRemainingAvailableStock(sorted.get(0)) <= 0) {
+                    throw new AssertionError("Expected available menu to stay at top");
+                }
+            }
+
             if (!AppConfig.USE_MOCK_DATA) {
                 runLive3TierSmokeTest();
             } else {
@@ -474,9 +491,14 @@ public final class ComPosApp {
             mf.validate();
             verifyMainFrameGeometry(mf, uiSummary);
 
-            // Verifikasi dialog KustomisasiMenuDialog tanpa badge stok terpotong
+            // Verifikasi dialog KustomisasiMenuDialog tanpa badge stok terpotong & tanpa angka stok
             KustomisasiMenuDialog kustomDlg = new KustomisasiMenuDialog(mf, sampleMenu, 49, null);
             kustomDlg.validate();
+            if (!"Tersedia".equals(kustomDlg.getStockBadgeText())) {
+                kustomDlg.dispose();
+                throw new AssertionError("Expected KustomisasiMenuDialog badge 'Tersedia', got: "
+                        + kustomDlg.getStockBadgeText());
+            }
             int stockRight = kustomDlg.getStockBadge().getX() + kustomDlg.getStockBadge().getWidth();
             if (stockRight > kustomDlg.getHeaderPanel().getWidth()) {
                 kustomDlg.dispose();
@@ -570,6 +592,17 @@ public final class ComPosApp {
                 throw new AssertionError("Kasir failed returning to KASIR");
             }
 
+            // Verifikasi perataan garis 56px pada mode compact (< 850px) lalu kembalikan ke lebar semula
+            int originalW = mf.getWidth();
+            mf.applyResponsiveBreakpoints(760);
+            mf.validate();
+            if (mf.getBrandHeader().getHeight() != 56 || mf.getTopHeaderBar().getHeight() != 56) {
+                throw new AssertionError("Header height mismatch in compact mode: brand="
+                        + mf.getBrandHeader().getHeight() + ", top=" + mf.getTopHeaderBar().getHeight());
+            }
+            mf.applyResponsiveBreakpoints(originalW);
+            mf.validate();
+
             // Verifikasi strict RBAC untuk BARISTA & MANAGER
             try {
                 UserSession.switchPreviewRole(Role.BARISTA);
@@ -624,6 +657,21 @@ public final class ComPosApp {
             throw new AssertionError("Expected role badge KASIR, got " + mf.getRoleBadgeText());
         }
 
+        // Pastikan Brand Header & Top Header Bar sejajar tepat 56px
+        Point brandTopLeft = SwingUtilities.convertPoint(
+                mf.getBrandHeader().getParent(), mf.getBrandHeader().getLocation(), mf.getContentPane());
+        Point topBarTopLeft = SwingUtilities.convertPoint(
+                mf.getTopHeaderBar().getParent(), mf.getTopHeaderBar().getLocation(), mf.getContentPane());
+        int brandBottomY = brandTopLeft.y + mf.getBrandHeader().getHeight();
+        int topBottomY = topBarTopLeft.y + mf.getTopHeaderBar().getHeight();
+        if (mf.getBrandHeader().getHeight() != 56
+                || mf.getTopHeaderBar().getHeight() != 56
+                || brandBottomY != topBottomY) {
+            throw new AssertionError("Header divider misaligned: brandH=" + mf.getBrandHeader().getHeight()
+                    + " (bottomY=" + brandBottomY + "), topH=" + mf.getTopHeaderBar().getHeight()
+                    + " (bottomY=" + topBottomY + ")");
+        }
+
         // Pastikan tombol footer sidebar tidak terpotong ke kanan
         Point switchLoc = SwingUtilities.convertPoint(
                 mf.getBtnSwitchAccount().getParent(),
@@ -673,8 +721,18 @@ public final class ComPosApp {
                     + " > " + viewportW);
         }
 
+        boolean seenOutOfStock = false;
         for (int i = 0; i < comps.length; i++) {
             MenuCardPanel card = (MenuCardPanel) comps[i];
+            String badgeText = card.getStockBadgeText();
+            if (!"Tersedia".equals(badgeText) && !"Habis".equals(badgeText)) {
+                throw new AssertionError("Card " + i + " expected 'Tersedia' or 'Habis', got: " + badgeText);
+            }
+            if ("Habis".equals(badgeText)) {
+                seenOutOfStock = true;
+            } else if (seenOutOfStock) {
+                throw new AssertionError("Card " + i + " is 'Tersedia' after an 'Habis' card");
+            }
             int artRight = card.getArtPanel().getX() + card.getArtPanel().getWidth();
             if (artRight > card.getWidth() - 9) {
                 throw new AssertionError("Card " + i + " artPanel clipped: " + artRight + " vs " + card.getWidth());
