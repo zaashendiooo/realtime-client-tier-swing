@@ -134,7 +134,7 @@ public class LaporanPenjualanPanel extends JPanel {
         bar.add(dateGroup);
         add(bar, "growx");
     }
-    
+
     private void initPreviewCard() {
         RoundedPanel card = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         card.setLayout(new BorderLayout(0, 10));
@@ -344,64 +344,263 @@ public class LaporanPenjualanPanel extends JPanel {
     }
 
     private void writeSimplePdf(File target, LaporanResult report) throws Exception {
-        List<String> lines = new ArrayList<>();
-        lines.add("ComPOS Kopi Kenangan - " + sanitizePdfText(report.getJudul()));
-        lines.add("Periode: " + sanitizePdfText(report.getPeriode()));
-        lines.add("------------------------------------------------------------");
-        lines.add(sanitizePdfText(String.join(" | ", report.getColumns())));
-        lines.add("------------------------------------------------------------");
+        // A4 Landscape: 842 x 595 pt (lebar jauh lebih lega untuk tabel 6-8 kolom)
+        final int pageWidth = 842;
+        final int pageHeight = 595;
+        final int marginX = 36;
+        final int usableWidth = pageWidth - (marginX * 2); // 770 pt
 
+        List<String> cols = report.getColumns();
+        int colCount = cols.size();
+        float[] colRatios = getColumnRatios(report.getJenis(), colCount);
+
+        // Konversi rasio ke lebar poin & jumlah karakter maksimum per kolom (Courier
+        // 8.5pt -> ~5.1pt/char)
+        float fontSize = 8.5f;
+        float charWidth = fontSize * 0.6f;
+        int[] colWidthsPt = new int[colCount];
+        int[] colMaxChars = new int[colCount];
+        int sumPt = 0;
+        for (int i = 0; i < colCount; i++) {
+            colWidthsPt[i] = (i == colCount - 1)
+                    ? (usableWidth - sumPt)
+                    : Math.round(usableWidth * colRatios[i]);
+            sumPt += colWidthsPt[i];
+            colMaxChars[i] = Math.max(4, (int) ((colWidthsPt[i] - 10) / charWidth));
+        }
+
+        List<List<String>> rowsData = new ArrayList<>();
         for (JsonObject row : report.getRows()) {
             List<Object> vals = extractOrderedValues(report.getJenis(), row);
-            List<String> clean = new ArrayList<>();
+            List<String> strRow = new ArrayList<>();
             for (Object v : vals) {
-                clean.add(sanitizePdfText(String.valueOf(v)));
+                strRow.add(sanitizePdfText(String.valueOf(v)));
             }
-            lines.add(String.join(" | ", clean));
+            rowsData.add(strRow);
         }
 
-        StringBuilder contentStream = new StringBuilder();
-        contentStream.append("BT\n/F1 10 Tf\n40 780 Td\n14 TL\n");
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            if (line.length() > 95) {
-                line = line.substring(0, 95);
+        // Bagi baris data ke beberapa halaman secara dinamis
+        final int headerBlockHeight = 76;
+        final int tableHeaderHeight = 24;
+        final int rowHeight = 20;
+        final int bottomMargin = 42;
+
+        List<String> pageStreams = new ArrayList<>();
+        int rowIndex = 0;
+        int totalRows = rowsData.size();
+        int pageNum = 1;
+
+        while (rowIndex < totalRows || pageNum == 1) {
+            StringBuilder cs = new StringBuilder();
+            int yTop = pageHeight - 36;
+
+            // --- Judul & Metadata Laporan ---
+            cs.append("0.15 0.12 0.10 rg\n");
+            cs.append("BT /F2 13 Tf ").append(marginX).append(" ").append(yTop - 12).append(" Td (")
+                    .append(escapePdfLiteral("ComPOS Kopi Kenangan - " + sanitizePdfText(report.getJudul())))
+                    .append(") Tj ET\n");
+
+            cs.append("0.40 0.36 0.33 rg\n");
+            cs.append("BT /F1 9 Tf ").append(marginX).append(" ").append(yTop - 28).append(" Td (")
+                    .append(escapePdfLiteral("Periode: " + sanitizePdfText(report.getPeriode())
+                            + "   |   Total Data: " + totalRows + " baris"))
+                    .append(") Tj ET\n");
+
+            int tableTopY = yTop - 44;
+
+            // --- Header Tabel (Background Cokelat Tua + Teks Putih Bold) ---
+            cs.append("0.36 0.22 0.16 rg\n");
+            cs.append(marginX).append(" ").append(tableTopY - tableHeaderHeight).append(" ")
+                    .append(usableWidth).append(" ").append(tableHeaderHeight).append(" re f\n");
+
+            int curX = marginX;
+            cs.append("1 1 1 rg\n");
+            for (int c = 0; c < colCount; c++) {
+                String headerText = fitCellText(sanitizePdfText(cols.get(c)), colMaxChars[c]);
+                boolean rightAlign = isNumericColumn(cols.get(c));
+                int textX = rightAlign
+                        ? (curX + colWidthsPt[c] - 5 - Math.round(headerText.length() * charWidth))
+                        : (curX + 5);
+                cs.append("BT /F2 ").append(fontSize).append(" Tf ")
+                        .append(textX).append(" ").append(tableTopY - 15).append(" Td (")
+                        .append(escapePdfLiteral(headerText)).append(") Tj ET\n");
+                curX += colWidthsPt[c];
             }
-            contentStream.append("(").append(escapePdfLiteral(line)).append(") Tj\nT*\n");
-            if ((i + 1) % 48 == 0 && i + 1 < lines.size()) {
-                contentStream.append("ET\nBT\n/F1 10 Tf\n40 780 Td\n14 TL\n");
+
+            // --- Isi Baris Tabel ---
+            int curY = tableTopY - tableHeaderHeight;
+            int rowsOnThisPage = 0;
+
+            while (rowIndex < totalRows && (curY - rowHeight) >= bottomMargin) {
+                List<String> r = rowsData.get(rowIndex);
+
+                // Zebra striping baris genap
+                if (rowsOnThisPage % 2 == 1) {
+                    cs.append("0.97 0.96 0.94 rg\n");
+                    cs.append(marginX).append(" ").append(curY - rowHeight).append(" ")
+                            .append(usableWidth).append(" ").append(rowHeight).append(" re f\n");
+                }
+
+                // Garis horizontal bawah baris
+                cs.append("0.85 0.82 0.79 RG 0.5 w\n");
+                cs.append(marginX).append(" ").append(curY - rowHeight).append(" m ")
+                        .append(marginX + usableWidth).append(" ").append(curY - rowHeight).append(" l S\n");
+
+                // Teks tiap sel
+                curX = marginX;
+                cs.append("0.12 0.12 0.12 rg\n");
+                for (int c = 0; c < colCount; c++) {
+                    String rawVal = c < r.size() ? r.get(c) : "-";
+                    String cellText = fitCellText(rawVal, colMaxChars[c]);
+                    boolean rightAlign = isNumericColumn(cols.get(c));
+                    int textX = rightAlign
+                            ? (curX + colWidthsPt[c] - 5 - Math.round(cellText.length() * charWidth))
+                            : (curX + 5);
+                    cs.append("BT /F1 ").append(fontSize).append(" Tf ")
+                            .append(textX).append(" ").append(curY - 13).append(" Td (")
+                            .append(escapePdfLiteral(cellText)).append(") Tj ET\n");
+                    curX += colWidthsPt[c];
+                }
+
+                curY -= rowHeight;
+                rowIndex++;
+                rowsOnThisPage++;
+            }
+
+            // --- Border Luar & Garis Vertikal Kolom ---
+            int tableBottomY = curY;
+            cs.append("0.70 0.66 0.62 RG 0.75 w\n");
+            cs.append(marginX).append(" ").append(tableBottomY).append(" ")
+                    .append(usableWidth).append(" ").append(tableTopY - tableBottomY).append(" re S\n");
+
+            curX = marginX;
+            for (int c = 0; c < colCount - 1; c++) {
+                curX += colWidthsPt[c];
+                cs.append(curX).append(" ").append(tableTopY).append(" m ")
+                        .append(curX).append(" ").append(tableBottomY).append(" l S\n");
+            }
+
+            // --- Footer Nomor Halaman ---
+            cs.append("0.45 0.45 0.45 rg\n");
+            cs.append("BT /F1 8 Tf ").append(marginX).append(" 22 Td (")
+                    .append(escapePdfLiteral("Dicetak dari ComPOS Manager  |  Halaman " + pageNum))
+                    .append(") Tj ET\n");
+
+            pageStreams.add(cs.toString());
+            pageNum++;
+            if (totalRows == 0) {
+                break;
             }
         }
-        contentStream.append("ET\n");
 
-        byte[] streamBytes = contentStream.toString().getBytes(StandardCharsets.ISO_8859_1);
-        String obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
-        String obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
-        String obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n";
-        String obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
-        String obj5 = "5 0 obj\n<< /Length " + streamBytes.length + " >>\nstream\n"
-                + new String(streamBytes, StandardCharsets.ISO_8859_1)
-                + "endstream\nendobj\n";
+        // --- Rakit Struktur Objek PDF Multi-Halaman ---
+        int numPages = pageStreams.size();
+        // Objek:
+        // 1: Catalog
+        // 2: Pages
+        // 3: Font Regular (/F1 Courier)
+        // 4: Font Bold (/F2 Courier-Bold)
+        // 5 .. 4+numPages: Page objects
+        // 5+numPages .. 4+2*numPages: Content stream objects
+        int totalObjs = 4 + (numPages * 2);
+        String[] objs = new String[totalObjs + 1];
+
+        StringBuilder kidsRef = new StringBuilder();
+        for (int p = 0; p < numPages; p++) {
+            kidsRef.append(5 + p).append(" 0 R ");
+        }
+
+        objs[1] = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        objs[2] = "2 0 obj\n<< /Type /Pages /Kids [" + kidsRef.toString().trim() + "] /Count " + numPages
+                + " >>\nendobj\n";
+        objs[3] = "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n";
+        objs[4] = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>\nendobj\n";
+
+        for (int p = 0; p < numPages; p++) {
+            int pageObjId = 5 + p;
+            int contentObjId = 5 + numPages + p;
+            byte[] streamBytes = pageStreams.get(p).getBytes(StandardCharsets.ISO_8859_1);
+
+            objs[pageObjId] = pageObjId + " 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "
+                    + pageWidth + " " + pageHeight + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "
+                    + contentObjId + " 0 R >>\nendobj\n";
+
+            objs[contentObjId] = contentObjId + " 0 obj\n<< /Length " + streamBytes.length + " >>\nstream\n"
+                    + new String(streamBytes, StandardCharsets.ISO_8859_1)
+                    + "endstream\nendobj\n";
+        }
 
         StringBuilder pdf = new StringBuilder("%PDF-1.4\n");
-        int[] offsets = new int[6];
-        String[] objs = { "", obj1, obj2, obj3, obj4, obj5 };
-        for (int i = 1; i <= 5; i++) {
+        int[] offsets = new int[totalObjs + 1];
+        for (int i = 1; i <= totalObjs; i++) {
             offsets[i] = pdf.length();
             pdf.append(objs[i]);
         }
+
         int xrefPos = pdf.length();
-        pdf.append("xref\n0 6\n0000000000 65535 f \n");
-        for (int i = 1; i <= 5; i++) {
+        pdf.append("xref\n0 ").append(totalObjs + 1).append("\n");
+        pdf.append("0000000000 65535 f \n");
+        for (int i = 1; i <= totalObjs; i++) {
             pdf.append(String.format("%010d 00000 n \n", offsets[i]));
         }
-        pdf.append("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n").append(xrefPos).append("\n%%EOF");
+        pdf.append("trailer\n<< /Size ").append(totalObjs + 1).append(" /Root 1 0 R >>\nstartxref\n")
+                .append(xrefPos).append("\n%%EOF");
 
         try (FileOutputStream fos = new FileOutputStream(target)) {
             fos.write(pdf.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
     }
 
+    private float[] getColumnRatios(String jenis, int colCount) {
+        switch (jenis) {
+            case "LAPORAN_HARIAN":
+                // Tanggal | Jml Trx | Item Terjual | Tunai | QRIS | Total Omzet
+                return new float[] { 0.16f, 0.12f, 0.14f, 0.19f, 0.19f, 0.20f };
+            case "LAPORAN_MENU":
+                // Kode Menu | Nama Menu | Kategori | Qty Terjual | Harga Rata-rata | Total Pendapatan
+                return new float[] { 0.13f, 0.28f, 0.14f, 0.11f, 0.16f, 0.18f };
+            case "LAPORAN_KASIR_METODE":
+                // Nama Kasir | Username | Metode Bayar | Jml Trx | Total Cup | Total Omzet
+                return new float[] { 0.24f, 0.15f, 0.15f, 0.12f, 0.14f, 0.20f };
+            default:
+                // LAPORAN_TRANSAKSI (8 kolom):
+                // Kode Trx | Waktu | Pelanggan | Kasir | Metode | Item | Total | Status
+                if (colCount == 8) {
+                    return new float[] { 0.15f, 0.16f, 0.14f, 0.15f, 0.09f, 0.06f, 0.14f, 0.11f };
+                }
+                float[] even = new float[colCount];
+                for (int i = 0; i < colCount; i++) {
+                    even[i] = 1.0f / colCount;
+                }
+                return even;
+        }
+    }
+
+    private boolean isNumericColumn(String headerName) {
+        if (headerName == null) {
+            return false;
+        }
+        String h = headerName.toLowerCase();
+        return h.contains("rp") || h.contains("total") || h.contains("harga")
+                || h.contains("omzet") || h.contains("pendapatan") || h.contains("tunai")
+                || h.contains("qris") || h.contains("qty") || h.contains("jml")
+                || h.contains("item") || h.contains("cup");
+    }
+
+    private String fitCellText(String text, int maxChars) {
+        if (text == null) {
+            return "";
+        }
+        String t = text.trim();
+        if (t.length() <= maxChars) {
+            return t;
+        }
+        if (maxChars <= 2) {
+            return t.substring(0, maxChars);
+        }
+        return t.substring(0, maxChars - 2) + "..";
+    }
+    
     private String sanitizePdfText(String input) {
         if (input == null) {
             return "";
