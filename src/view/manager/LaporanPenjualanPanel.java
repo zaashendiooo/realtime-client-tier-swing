@@ -46,10 +46,10 @@ import net.miginfocom.swing.MigLayout;
 public class LaporanPenjualanPanel extends BaseManagerPanel {
 
     private static final String[] REPORT_OPTIONS = {
-            "1. Laporan Rincian Transaksi Penjualan",
-            "2. Laporan Rekapitulasi Omzet Harian",
-            "3. Laporan Penjualan per Menu & Kategori",
-            "4. Laporan Performa Kasir & Metode Bayar"
+            "Laporan Rincian Transaksi Penjualan",
+            "Laporan Rekapitulasi Omzet Harian",
+            "Laporan Penjualan per Menu & Kategori",
+            "Laporan Performa Kasir & Metode Bayar"
     };
 
     private static final String[] REPORT_KEYS = { "transaksi", "harian", "menu", "kasir" };
@@ -183,6 +183,7 @@ public class LaporanPenjualanPanel extends BaseManagerPanel {
         tblReport.setRowHeight(42);
         tblReport.setFillsViewportHeight(true);
         tblReport.getTableHeader().setReorderingAllowed(false);
+        centerTableHeader(tblReport);
 
         reportTableScroll = new JScrollPane(
                 tblReport,
@@ -251,9 +252,7 @@ public class LaporanPenjualanPanel extends BaseManagerPanel {
         if (colCount <= 0) {
             return;
         }
-        DefaultTableCellRenderer leftRenderer = createAlignedRenderer(SwingConstants.LEFT);
         DefaultTableCellRenderer centerRenderer = createAlignedRenderer(SwingConstants.CENTER);
-        DefaultTableCellRenderer rightRenderer = createAlignedRenderer(SwingConstants.RIGHT);
         StatusBadgeRenderer statusRenderer = new StatusBadgeRenderer();
 
         for (int i = 0; i < colCount; i++) {
@@ -282,30 +281,44 @@ public class LaporanPenjualanPanel extends BaseManagerPanel {
                     || colName.contains("tunai")
                     || colName.contains("qris")
                     || colName.contains("rata")) {
-                col.setCellRenderer(rightRenderer);
+                col.setCellRenderer(centerRenderer);
                 col.setMinWidth(125);
                 col.setPreferredWidth(145);
             } else if (colName.contains("jumlah")
                     || colName.contains("qty")
                     || colName.contains("item")
                     || colName.contains("cup")) {
-                col.setCellRenderer(rightRenderer);
+                col.setCellRenderer(centerRenderer);
                 col.setMinWidth(90);
                 col.setPreferredWidth(110);
             } else if (colName.contains("nama")
                     || colName.contains("pelanggan")
                     || colName.contains("kasir")) {
-                col.setCellRenderer(leftRenderer);
+                col.setCellRenderer(centerRenderer);
                 col.setMinWidth(145);
                 col.setPreferredWidth(185);
             } else {
-                col.setCellRenderer(leftRenderer);
+                col.setCellRenderer(centerRenderer);
                 col.setMinWidth(110);
                 col.setPreferredWidth(135);
             }
         }
         tblReport.revalidate();
         tblReport.repaint();
+    }
+
+    private static void centerTableHeader(JTable table) {
+        if (table == null || table.getTableHeader() == null) {
+            return;
+        }
+        TableCellRenderer defaultRenderer = table.getTableHeader().getDefaultRenderer();
+        table.getTableHeader().setDefaultRenderer((tbl, value, isSelected, hasFocus, row, column) -> {
+            Component c = defaultRenderer.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
+            if (c instanceof JLabel label) {
+                label.setHorizontalAlignment(SwingConstants.CENTER);
+            }
+            return c;
+        });
     }
 
     private static DefaultTableCellRenderer createAlignedRenderer(int horizontalAlignment) {
@@ -510,6 +523,7 @@ public class LaporanPenjualanPanel extends BaseManagerPanel {
             private BadgeLabel() {
                 setOpaque(false);
                 setFont(ThemeConfig.FONT_META_BOLD);
+                setHorizontalAlignment(SwingConstants.CENTER);
                 setBorder(new EmptyBorder(4, 10, 4, 10));
             }
 

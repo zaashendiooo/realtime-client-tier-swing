@@ -206,6 +206,7 @@ public class KelolaPenggunaPanel extends BaseManagerPanel {
         tblUsers.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tblUsers.setFillsViewportHeight(true);
         tblUsers.getTableHeader().setReorderingAllowed(false);
+        centerTableHeader(tblUsers);
         configureUsersTableColumns();
         tblUsers.addMouseListener(new MouseAdapter() {
             @Override
@@ -236,8 +237,8 @@ public class KelolaPenggunaPanel extends BaseManagerPanel {
             return;
         }
         configureColumn(tblUsers.getColumnModel().getColumn(0), 60, 70, createAlignedRenderer(SwingConstants.CENTER));
-        configureColumn(tblUsers.getColumnModel().getColumn(1), 165, 210, createAlignedRenderer(SwingConstants.LEFT));
-        configureColumn(tblUsers.getColumnModel().getColumn(2), 130, 160, createAlignedRenderer(SwingConstants.LEFT));
+        configureColumn(tblUsers.getColumnModel().getColumn(1), 165, 210, createAlignedRenderer(SwingConstants.CENTER));
+        configureColumn(tblUsers.getColumnModel().getColumn(2), 130, 160, createAlignedRenderer(SwingConstants.CENTER));
         configureColumn(tblUsers.getColumnModel().getColumn(3), 110, 130, createAlignedRenderer(SwingConstants.CENTER));
         configureColumn(tblUsers.getColumnModel().getColumn(4), 105, 120, new StatusBadgeRenderer());
     }
@@ -246,6 +247,20 @@ public class KelolaPenggunaPanel extends BaseManagerPanel {
         col.setMinWidth(minWidth);
         col.setPreferredWidth(preferredWidth);
         col.setCellRenderer(renderer);
+    }
+
+    private static void centerTableHeader(JTable table) {
+        if (table == null || table.getTableHeader() == null) {
+            return;
+        }
+        TableCellRenderer defaultRenderer = table.getTableHeader().getDefaultRenderer();
+        table.getTableHeader().setDefaultRenderer((tbl, value, isSelected, hasFocus, row, column) -> {
+            Component c = defaultRenderer.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
+            if (c instanceof JLabel label) {
+                label.setHorizontalAlignment(SwingConstants.CENTER);
+            }
+            return c;
+        });
     }
 
     private static DefaultTableCellRenderer createAlignedRenderer(int horizontalAlignment) {
@@ -558,6 +573,7 @@ public class KelolaPenggunaPanel extends BaseManagerPanel {
             private BadgeLabel() {
                 setOpaque(false);
                 setFont(ThemeConfig.FONT_META_BOLD);
+                setHorizontalAlignment(SwingConstants.CENTER);
                 setBorder(new EmptyBorder(4, 10, 4, 10));
             }
 

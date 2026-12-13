@@ -171,6 +171,7 @@ public class MasterMenuPanel extends BaseManagerPanel {
         tblMenu.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         tblMenu.setFillsViewportHeight(true);
         tblMenu.getTableHeader().setReorderingAllowed(false);
+        centerTableHeader(tblMenu);
         configureMenuTableColumns();
         tblMenu.addMouseListener(new MouseAdapter() {
             @Override
@@ -201,18 +202,32 @@ public class MasterMenuPanel extends BaseManagerPanel {
             return;
         }
         configureColumn(tblMenu.getColumnModel().getColumn(0), 95, 110, createAlignedRenderer(SwingConstants.CENTER));
-        configureColumn(tblMenu.getColumnModel().getColumn(1), 165, 200, createAlignedRenderer(SwingConstants.LEFT));
-        configureColumn(tblMenu.getColumnModel().getColumn(2), 100, 115, createAlignedRenderer(SwingConstants.LEFT));
-        configureColumn(tblMenu.getColumnModel().getColumn(3), 115, 130, createAlignedRenderer(SwingConstants.RIGHT));
-        configureColumn(tblMenu.getColumnModel().getColumn(4), 115, 130, createAlignedRenderer(SwingConstants.RIGHT));
+        configureColumn(tblMenu.getColumnModel().getColumn(1), 165, 200, createAlignedRenderer(SwingConstants.CENTER));
+        configureColumn(tblMenu.getColumnModel().getColumn(2), 100, 115, createAlignedRenderer(SwingConstants.CENTER));
+        configureColumn(tblMenu.getColumnModel().getColumn(3), 115, 130, createAlignedRenderer(SwingConstants.CENTER));
+        configureColumn(tblMenu.getColumnModel().getColumn(4), 115, 130, createAlignedRenderer(SwingConstants.CENTER));
         configureColumn(tblMenu.getColumnModel().getColumn(5), 100, 115, new StatusBadgeRenderer());
-        configureColumn(tblMenu.getColumnModel().getColumn(6), 180, 240, createAlignedRenderer(SwingConstants.LEFT));
+        configureColumn(tblMenu.getColumnModel().getColumn(6), 180, 240, createAlignedRenderer(SwingConstants.CENTER));
     }
 
     private static void configureColumn(TableColumn col, int minWidth, int preferredWidth, TableCellRenderer renderer) {
         col.setMinWidth(minWidth);
         col.setPreferredWidth(preferredWidth);
         col.setCellRenderer(renderer);
+    }
+
+    private static void centerTableHeader(JTable table) {
+        if (table == null || table.getTableHeader() == null) {
+            return;
+        }
+        TableCellRenderer defaultRenderer = table.getTableHeader().getDefaultRenderer();
+        table.getTableHeader().setDefaultRenderer((tbl, value, isSelected, hasFocus, row, column) -> {
+            Component c = defaultRenderer.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
+            if (c instanceof JLabel label) {
+                label.setHorizontalAlignment(SwingConstants.CENTER);
+            }
+            return c;
+        });
     }
 
     private static DefaultTableCellRenderer createAlignedRenderer(int horizontalAlignment) {
@@ -526,6 +541,7 @@ public class MasterMenuPanel extends BaseManagerPanel {
             private BadgeLabel() {
                 setOpaque(false);
                 setFont(ThemeConfig.FONT_META_BOLD);
+                setHorizontalAlignment(SwingConstants.CENTER);
                 setBorder(new EmptyBorder(4, 10, 4, 10));
             }
 

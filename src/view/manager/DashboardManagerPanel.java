@@ -8,12 +8,18 @@ import controller.manager.ManagerController;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagLayout;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Collections;
 import java.util.List;
@@ -25,6 +31,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.ToolTipManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
@@ -49,7 +56,7 @@ public class DashboardManagerPanel extends BaseManagerPanel {
     private JPanel bottomSplitPanel;
     private RoundedPanel chartCard;
     private RoundedPanel tableCard;
-    private HourlyChartPanel chartPanel;
+    private DailySalesChartPanel chartPanel;
     private DefaultTableModel recentTableModel;
     private JTable tblRecent;
     private JScrollPane recentTableScroll;
@@ -96,7 +103,7 @@ public class DashboardManagerPanel extends BaseManagerPanel {
         lblTitle.setFont(ThemeConfig.FONT_TITLE);
         lblTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
 
-        JLabel lblSub = new JLabel("Ringkasan performa penjualan Kopi Kenangan, tren per jam, dan transaksi terkini secara real-time.");
+        JLabel lblSub = new JLabel("Ringkasan performa penjualan Kopi Kenangan hari ini, tren 7 hari terakhir, dan transaksi terkini secara real-time.");
         lblSub.setFont(ThemeConfig.FONT_SUBTITLE);
         lblSub.setForeground(ThemeConfig.TEXT_SECONDARY);
 
@@ -111,20 +118,20 @@ public class DashboardManagerPanel extends BaseManagerPanel {
         kpiGridPanel.setOpaque(false);
 
         lblOmzetVal = new JLabel("Rp 0");
-        lblOmzetNote = new JLabel("Memuat data...");
+        lblOmzetNote = new JLabel("Memuat data hari ini...");
         kpiGridPanel.add(createKpiCard("Total Omzet", lblOmzetVal, lblOmzetNote, ThemeConfig.SECONDARY_TERRA));
 
         lblTrxVal = new JLabel("0 Nota");
-        lblTrxNote = new JLabel("Transaksi valid");
+        lblTrxNote = new JLabel("Transaksi valid hari ini");
         kpiGridPanel.add(createKpiCard("Jumlah Transaksi", lblTrxVal, lblTrxNote, ThemeConfig.ACCENT_COBALT));
 
         lblBestVal = new JLabel("-");
-        lblBestNote = new JLabel("0 cup terjual");
+        lblBestNote = new JLabel("0 cup/item terjual hari ini");
         kpiGridPanel.add(createKpiCard("Menu Terlaris", lblBestVal, lblBestNote, ThemeConfig.SUCCESS));
 
         lblAvgVal = new JLabel("Rp 0");
-        lblAvgNote = new JLabel("Rata-rata nilai nota");
-        kpiGridPanel.add(createKpiCard("Average Order Value", lblAvgVal, lblAvgNote, ThemeConfig.WARNING));
+        lblAvgNote = new JLabel("Rata-rata belanja per transaksi hari ini");
+        kpiGridPanel.add(createKpiCard("Rata-rata Nilai Pesanan", lblAvgVal, lblAvgNote, ThemeConfig.WARNING));
 
         contentBody.add(kpiGridPanel, "growx");
     }
@@ -153,17 +160,27 @@ public class DashboardManagerPanel extends BaseManagerPanel {
         bottomSplitPanel = new JPanel(new MigLayout("insets 0, gap 16, fill", "[48%, grow, fill][52%, grow, fill]", "[280::, grow, fill]"));
         bottomSplitPanel.setOpaque(false);
 
-        // Kiri: Grafik Omzet Per Jam
+        // Kiri: Grafik Tren Penjualan 7 Hari Terakhir
         chartCard = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         chartCard.setLayout(new BorderLayout(0, 10));
         chartCard.setBorder(new EmptyBorder(16, 18, 16, 18));
 
-        JLabel lblChartTitle = new JLabel("Distribusi Penjualan per Jam");
+        JPanel chartHeader = new JPanel(new MigLayout("wrap 1, insets 0, gap 2, fillx", "[0:0, grow, fill]"));
+        chartHeader.setOpaque(false);
+
+        JLabel lblChartTitle = new JLabel("Tren Penjualan 7 Hari Terakhir");
         lblChartTitle.setFont(ThemeConfig.FONT_SECTION);
         lblChartTitle.setForeground(ThemeConfig.TEXT_PRIMARY);
-        chartCard.add(lblChartTitle, BorderLayout.NORTH);
 
-        chartPanel = new HourlyChartPanel();
+        JLabel lblChartSub = new JLabel("Setiap 1 batang merepresentasikan total penjualan 1 hari");
+        lblChartSub.setFont(ThemeConfig.FONT_META);
+        lblChartSub.setForeground(ThemeConfig.TEXT_SECONDARY);
+
+        chartHeader.add(lblChartTitle, "growx, w 0:pref:");
+        chartHeader.add(lblChartSub, "growx, w 0:pref:");
+        chartCard.add(chartHeader, BorderLayout.NORTH);
+
+        chartPanel = new DailySalesChartPanel();
         chartCard.add(chartPanel, BorderLayout.CENTER);
 
         // Kanan: Transaksi Terbaru
@@ -188,6 +205,7 @@ public class DashboardManagerPanel extends BaseManagerPanel {
         tblRecent.setRowHeight(42);
         tblRecent.setFillsViewportHeight(true);
         tblRecent.getTableHeader().setReorderingAllowed(false);
+        centerTableHeader(tblRecent);
         configureRecentTableColumns();
 
         recentTableScroll = new JScrollPane(
@@ -210,9 +228,9 @@ public class DashboardManagerPanel extends BaseManagerPanel {
             return;
         }
         configureColumn(tblRecent.getColumnModel().getColumn(0), 115, 130, createAlignedRenderer(SwingConstants.CENTER));
-        configureColumn(tblRecent.getColumnModel().getColumn(1), 130, 160, createAlignedRenderer(SwingConstants.LEFT));
+        configureColumn(tblRecent.getColumnModel().getColumn(1), 130, 160, createAlignedRenderer(SwingConstants.CENTER));
         configureColumn(tblRecent.getColumnModel().getColumn(2), 85, 100, createAlignedRenderer(SwingConstants.CENTER));
-        configureColumn(tblRecent.getColumnModel().getColumn(3), 110, 125, createAlignedRenderer(SwingConstants.RIGHT));
+        configureColumn(tblRecent.getColumnModel().getColumn(3), 110, 125, createAlignedRenderer(SwingConstants.CENTER));
         configureColumn(tblRecent.getColumnModel().getColumn(4), 110, 125, new StatusBadgeRenderer());
     }
 
@@ -220,6 +238,20 @@ public class DashboardManagerPanel extends BaseManagerPanel {
         col.setMinWidth(minWidth);
         col.setPreferredWidth(preferredWidth);
         col.setCellRenderer(renderer);
+    }
+
+    private static void centerTableHeader(JTable table) {
+        if (table == null || table.getTableHeader() == null) {
+            return;
+        }
+        TableCellRenderer defaultRenderer = table.getTableHeader().getDefaultRenderer();
+        table.getTableHeader().setDefaultRenderer((tbl, value, isSelected, hasFocus, row, column) -> {
+            Component c = defaultRenderer.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
+            if (c instanceof JLabel label) {
+                label.setHorizontalAlignment(SwingConstants.CENTER);
+            }
+            return c;
+        });
     }
 
     private static DefaultTableCellRenderer createAlignedRenderer(int horizontalAlignment) {
@@ -259,15 +291,15 @@ public class DashboardManagerPanel extends BaseManagerPanel {
 
     private void renderDashboardData(RingkasanOmzet data) {
         lblOmzetVal.setText(ThemeConfig.formatRupiah(data.getTotalOmzetHariIni()));
-        lblOmzetNote.setText("Tersinkronisasi dengan database");
+        lblOmzetNote.setText("Total pendapatan penjualan hari ini");
         lblTrxVal.setText(data.getTotalTransaksi() + " Nota");
-        lblTrxNote.setText("Status pesanan aktif & selesai");
+        lblTrxNote.setText("Pesanan aktif & selesai hari ini");
         lblBestVal.setText(data.getMenuTerlaris() != null ? data.getMenuTerlaris() : "-");
-        lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual");
+        lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual hari ini");
         lblAvgVal.setText(ThemeConfig.formatRupiah(data.getRataRataOrder()));
-        lblAvgNote.setText("Per transaksi berhasil");
+        lblAvgNote.setText("Rata-rata belanja per transaksi hari ini");
 
-        chartPanel.setData(data.getHourlySales());
+        chartPanel.setData(data.getEffectiveDailySales());
 
         recentTableModel.setRowCount(0);
         for (RingkasanOmzet.RecentTx tx : data.getRecentTransactions()) {
@@ -300,13 +332,13 @@ public class DashboardManagerPanel extends BaseManagerPanel {
             contentBody.setTrackViewportHeight(false);
             contentBody.setLayout(new MigLayout("wrap 1, insets 0, gapy 12, fillx", "[0:0, grow, fill]"));
             kpiGridPanel.setLayout(new MigLayout("wrap 2, insets 0, gap 10, fillx", "[0:0, grow, fill][0:0, grow, fill]"));
-            bottomSplitPanel.setLayout(new MigLayout("wrap 1, insets 0, gapy 12, fillx", "[0:0, grow, fill]", "[240:240:, fill][300::, fill]"));
+            bottomSplitPanel.setLayout(new MigLayout("wrap 1, insets 0, gapy 12, fillx", "[0:0, grow, fill]", "[270:270:, fill][300::, fill]"));
             tblRecent.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         } else {
             contentBody.setTrackViewportHeight(false);
             contentBody.setLayout(new MigLayout("wrap 1, insets 0, gapy 10, fillx", "[0:0, grow, fill]"));
             kpiGridPanel.setLayout(new MigLayout("wrap 1, insets 0, gapy 10, fillx", "[0:0, grow, fill]"));
-            bottomSplitPanel.setLayout(new MigLayout("wrap 1, insets 0, gapy 12, fillx", "[0:0, grow, fill]", "[230:230:, fill][300::, fill]"));
+            bottomSplitPanel.setLayout(new MigLayout("wrap 1, insets 0, gapy 12, fillx", "[0:0, grow, fill]", "[260:260:, fill][300::, fill]"));
             tblRecent.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         }
 
@@ -322,17 +354,100 @@ public class DashboardManagerPanel extends BaseManagerPanel {
         SwingUtilities.invokeLater(this::reloadDataSilently);
     }
 
-    private static final class HourlyChartPanel extends JPanel {
-        private List<RingkasanOmzet.HourlyStat> stats = Collections.emptyList();
+    private static final class DailySalesChartPanel extends JPanel {
+        private List<RingkasanOmzet.DailyStat> stats = Collections.emptyList();
+        private Rectangle[] slotBounds = new Rectangle[0];
+        private int hoveredIndex = -1;
 
-        private HourlyChartPanel() {
+        private DailySalesChartPanel() {
             setOpaque(false);
-            setPreferredSize(new Dimension(240, 220));
+            setPreferredSize(new Dimension(260, 230));
+            ToolTipManager.sharedInstance().registerComponent(this);
+
+            MouseAdapter hoverHandler = new MouseAdapter() {
+                @Override
+                public void mouseMoved(MouseEvent e) {
+                    int nextHover = findSlotIndex(e.getPoint());
+                    if (nextHover != hoveredIndex) {
+                        hoveredIndex = nextHover;
+                        setCursor(hoveredIndex >= 0
+                                ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                                : Cursor.getDefaultCursor());
+                        repaint();
+                    }
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    if (hoveredIndex != -1) {
+                        hoveredIndex = -1;
+                        setCursor(Cursor.getDefaultCursor());
+                        repaint();
+                    }
+                }
+            };
+            addMouseMotionListener(hoverHandler);
+            addMouseListener(hoverHandler);
         }
 
-        private void setData(List<RingkasanOmzet.HourlyStat> stats) {
+        private void setData(List<RingkasanOmzet.DailyStat> stats) {
             this.stats = stats != null ? stats : Collections.emptyList();
+            this.hoveredIndex = -1;
+            this.slotBounds = new Rectangle[this.stats.size()];
             repaint();
+        }
+
+        private int findSlotIndex(Point pt) {
+            if (pt == null || slotBounds == null) {
+                return -1;
+            }
+            for (int i = 0; i < slotBounds.length; i++) {
+                Rectangle rect = slotBounds[i];
+                if (rect != null && rect.contains(pt)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        @Override
+        public String getToolTipText(MouseEvent e) {
+            int idx = findSlotIndex(e.getPoint());
+            if (idx < 0 || idx >= stats.size()) {
+                return null;
+            }
+            RingkasanOmzet.DailyStat s = stats.get(idx);
+            String dateHeader = escapeHtml(s.getTooltipDateHeader());
+            String omzetText = escapeHtml(ThemeConfig.formatRupiah(s.getOmzet()));
+            return "<html><div style='padding:3px 4px;'>"
+                    + "<b>" + dateHeader + "</b><br>"
+                    + "Total Penjualan: <b>" + omzetText + "</b><br>"
+                    + "Jumlah Transaksi: " + s.getJumlahTransaksi() + " transaksi"
+                    + "</div></html>";
+        }
+
+        private static String escapeHtml(String raw) {
+            if (raw == null) {
+                return "";
+            }
+            return raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        }
+
+        private static String formatCompactRupiah(long omzet) {
+            if (omzet <= 0) {
+                return "0";
+            }
+            if (omzet >= 1_000_000L) {
+                double jt = omzet / 1_000_000.0;
+                if (jt >= 10 || Math.abs(jt - Math.rint(jt)) < 0.05) {
+                    return Math.round(jt) + "jt";
+                }
+                return String.format(Locale.forLanguageTag("id-ID"), "%.1fjt", jt);
+            }
+            if (omzet >= 1_000L) {
+                return Math.round(omzet / 1_000.0) + "rb";
+            }
+            return String.valueOf(omzet);
         }
 
         @Override
@@ -346,51 +461,106 @@ public class DashboardManagerPanel extends BaseManagerPanel {
                 int w = getWidth();
                 int h = getHeight();
                 if (stats.isEmpty()) {
+                    slotBounds = new Rectangle[0];
                     g2.setFont(ThemeConfig.FONT_BODY);
                     g2.setColor(ThemeConfig.TEXT_SECONDARY);
-                    String msg = "Belum ada data transaksi untuk grafik per jam.";
+                    String msg = "Belum ada data penjualan 7 hari terakhir.";
                     FontMetrics fm = g2.getFontMetrics();
-                    g2.drawString(msg, (w - fm.stringWidth(msg)) / 2, h / 2);
+                    g2.drawString(msg, Math.max(8, (w - fm.stringWidth(msg)) / 2), h / 2);
                     return;
                 }
 
                 long maxOmzet = 1L;
-                for (RingkasanOmzet.HourlyStat s : stats) {
+                for (RingkasanOmzet.DailyStat s : stats) {
                     if (s.getOmzet() > maxOmzet) {
                         maxOmzet = s.getOmzet();
                     }
                 }
 
-                int padLeft = 16;
-                int padRight = 16;
+                int padLeft = 12;
+                int padRight = 12;
                 int padTop = 26;
-                int padBottom = 30;
+                int padBottom = 42;
                 int chartW = Math.max(40, w - padLeft - padRight);
                 int chartH = Math.max(40, h - padTop - padBottom);
+                int baselineY = padTop + chartH;
+
+                // Garis bantu horizontal halus & garis dasar
+                g2.setColor(new Color(ThemeConfig.BORDER_SOFT.getRed(), ThemeConfig.BORDER_SOFT.getGreen(),
+                        ThemeConfig.BORDER_SOFT.getBlue(), 120));
+                g2.drawLine(padLeft, padTop + chartH / 3, padLeft + chartW, padTop + chartH / 3);
+                g2.drawLine(padLeft, padTop + (2 * chartH) / 3, padLeft + chartW, padTop + (2 * chartH) / 3);
+                g2.setColor(ThemeConfig.BORDER_SOFT);
+                g2.drawLine(padLeft, baselineY, padLeft + chartW, baselineY);
 
                 int count = stats.size();
-                int slotW = chartW / count;
-                int barW = Math.min(44, Math.max(16, slotW - 14));
+                int slotW = Math.max(1, chartW / count);
+                int barW = Math.min(44, Math.max(14, slotW - 14));
+
+                int xAxisFontSize = slotW >= 62 ? 11 : (slotW >= 48 ? 10 : 9);
+                Font dayFont = ThemeConfig.fontBold(xAxisFontSize);
+                Font dateFont = ThemeConfig.fontPlain(xAxisFontSize);
+                Font valFont = ThemeConfig.fontBold(slotW >= 52 ? 11 : 10);
+
+                if (slotBounds.length != count) {
+                    slotBounds = new Rectangle[count];
+                }
 
                 for (int i = 0; i < count; i++) {
-                    RingkasanOmzet.HourlyStat s = stats.get(i);
-                    int barH = (int) Math.round((s.getOmzet() / (double) maxOmzet) * chartH);
-                    int x = padLeft + i * slotW + (slotW - barW) / 2;
-                    int y = padTop + (chartH - barH);
+                    RingkasanOmzet.DailyStat s = stats.get(i);
+                    int slotX = padLeft + i * slotW;
+                    slotBounds[i] = new Rectangle(slotX, padTop - 8, slotW, chartH + padBottom);
 
-                    g2.setColor(ThemeConfig.SECONDARY_TERRA);
-                    g2.fill(new RoundRectangle2D.Double(x, y, barW, Math.max(4, barH), 8, 8));
+                    if (i == hoveredIndex) {
+                        g2.setColor(ThemeConfig.PRIMARY_SAND_HOVER);
+                        g2.fill(new RoundRectangle2D.Double(slotX + 2, padTop - 4, Math.max(8, slotW - 4), chartH + 4, 10, 10));
+                    }
 
-                    g2.setFont(ThemeConfig.FONT_META_BOLD);
+                    int barH = s.getOmzet() <= 0
+                            ? 4
+                            : Math.max(6, (int) Math.round((s.getOmzet() / (double) maxOmzet) * chartH));
+                    int x = slotX + (slotW - barW) / 2;
+                    int y = baselineY - barH;
+
+                    if (s.getOmzet() <= 0) {
+                        g2.setColor(ThemeConfig.PRIMARY_SAND_TINT);
+                    } else if (i == hoveredIndex) {
+                        g2.setColor(ThemeConfig.SECONDARY_TERRA_DARK);
+                    } else {
+                        g2.setColor(ThemeConfig.SECONDARY_TERRA);
+                    }
+                    g2.fill(new RoundRectangle2D.Double(x, y, barW, barH, 8, 8));
+
+                    // Label nominal ringkas di atas batang
+                    g2.setFont(valFont);
                     g2.setColor(ThemeConfig.TEXT_PRIMARY);
-                    String valLabel = (s.getOmzet() / 1000) + "k";
-                    FontMetrics fm = g2.getFontMetrics();
-                    g2.drawString(valLabel, x + (barW - fm.stringWidth(valLabel)) / 2, y - 5);
+                    FontMetrics valFm = g2.getFontMetrics();
+                    String valLabel = formatCompactRupiah(s.getOmzet());
+                    int valW = valFm.stringWidth(valLabel);
+                    if (valW <= slotW - 2) {
+                        int valX = Math.max(2, Math.min(w - valW - 2, x + (barW - valW) / 2));
+                        g2.drawString(valLabel, valX, Math.max(12, y - 5));
+                    }
 
-                    g2.setFont(ThemeConfig.FONT_META);
-                    g2.setColor(ThemeConfig.TEXT_SECONDARY);
-                    String timeLabel = s.getLabelJam();
-                    g2.drawString(timeLabel, x + (barW - fm.stringWidth(timeLabel)) / 2, padTop + chartH + 18);
+                    // Label 2 baris di bawah batang: Nama Hari (atas) & Tanggal (bawah)
+                    int slotCenterX = slotX + slotW / 2;
+                    g2.setFont(dayFont);
+                    g2.setColor(ThemeConfig.TEXT_PRIMARY);
+                    FontMetrics dayFm = g2.getFontMetrics();
+                    String dayLabel = s.getDayShortLabel();
+                    int dayW = dayFm.stringWidth(dayLabel);
+                    int dayX = Math.max(2, Math.min(w - dayW - 2, slotCenterX - dayW / 2));
+                    g2.drawString(dayLabel, dayX, baselineY + 15);
+
+                    String dateLabel = s.getDateShortLabel();
+                    if (!dateLabel.isEmpty()) {
+                        g2.setFont(dateFont);
+                        g2.setColor(ThemeConfig.TEXT_SECONDARY);
+                        FontMetrics dateFm = g2.getFontMetrics();
+                        int dateW = dateFm.stringWidth(dateLabel);
+                        int dateX = Math.max(2, Math.min(w - dateW - 2, slotCenterX - dateW / 2));
+                        g2.drawString(dateLabel, dateX, baselineY + 30);
+                    }
                 }
             } finally {
                 g2.dispose();
@@ -471,6 +641,7 @@ public class DashboardManagerPanel extends BaseManagerPanel {
             private BadgeLabel() {
                 setOpaque(false);
                 setFont(ThemeConfig.FONT_META_BOLD);
+                setHorizontalAlignment(SwingConstants.CENTER);
                 setBorder(new EmptyBorder(4, 10, 4, 10));
             }
 
