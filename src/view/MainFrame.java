@@ -61,6 +61,7 @@ import view.barista.AntreanBaristaPanel;
 import view.barista.KetersediaanStokPanel;
 import view.kasir.RiwayatTransaksiPanel;
 import view.kasir.TerminalKasirPanel;
+import view.manager.BaseManagerPanel;
 import view.manager.DashboardManagerPanel;
 import view.manager.KelolaPenggunaPanel;
 import view.manager.LaporanPenjualanPanel;
@@ -535,6 +536,7 @@ public class MainFrame extends JFrame {
             kelolaPenggunaPanel.reloadData();
         }
 
+        applyResponsiveToActiveManagerPanel(lastInnerWidth);
         mainContentPanel.revalidate();
         mainContentPanel.repaint();
     }
@@ -549,7 +551,25 @@ public class MainFrame extends JFrame {
                 int innerWidth = ResponsiveBreakpoints.computeInnerWidth(MainFrame.this);
                 applyResponsiveBreakpoints(innerWidth > 0 ? innerWidth : getWidth());
             }
+
+            @Override
+            public void componentShown(ComponentEvent e) {
+                int innerWidth = ResponsiveBreakpoints.computeInnerWidth(MainFrame.this);
+                applyResponsiveToActiveManagerPanel(innerWidth > 0 ? innerWidth : getWidth());
+            }
         });
+    }
+
+    private void applyResponsiveToActiveManagerPanel(int width) {
+        if (mainContentPanel == null) {
+            return;
+        }
+        int effectiveWidth = width > 0 ? width : ResponsiveBreakpoints.computeInnerWidth(this);
+        for (Component comp : mainContentPanel.getComponents()) {
+            if (comp.isVisible() && comp instanceof BaseManagerPanel managerPanel) {
+                managerPanel.applyResponsiveBreakpoint(effectiveWidth);
+            }
+        }
     }
 
     public void applyResponsiveBreakpoints(int innerWidth) {
@@ -628,10 +648,7 @@ public class MainFrame extends JFrame {
         riwayatTransaksiPanel.rebuildLayout(innerWidth);
         antreanBaristaPanel.applyResponsiveBreakpoint(innerWidth);
         ketersediaanStokPanel.applyResponsiveBreakpoint(innerWidth);
-        dashboardManagerPanel.applyResponsiveBreakpoint(innerWidth);
-        masterMenuPanel.applyResponsiveBreakpoint(innerWidth);
-        laporanPenjualanPanel.applyResponsiveBreakpoint(innerWidth);
-        kelolaPenggunaPanel.applyResponsiveBreakpoint(innerWidth);
+        applyResponsiveToActiveManagerPanel(innerWidth);
 
         sidebarContainer.revalidate();
         topHeaderBar.revalidate();
