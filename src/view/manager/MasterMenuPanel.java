@@ -5,6 +5,8 @@ import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.manager.ManagerController;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Window;
 import java.util.ArrayList;
@@ -20,29 +22,31 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import model.kasir.MenuItem;
 import net.miginfocom.swing.MigLayout;
-import java.awt.Color;
-import java.awt.Cursor;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 
-public class MasterMenuPanel extends JPanel {
+public class MasterMenuPanel extends BaseManagerPanel {
 
-    private final ManagerController controller = new ManagerController();
     private List<MenuItem> currentMenus = new ArrayList<>();
 
-    private JLabel lblTitle;
     private JTextField txtSearch;
     private JComboBox<String> cmbKategoriFilter;
     private DefaultTableModel tableModel;
     private JTable tblMenu;
 
     public MasterMenuPanel() {
+        this(new ManagerController());
+    }
+
+    public MasterMenuPanel(ManagerController controller) {
+        super(controller);
         setBackground(ThemeConfig.BG_CANVAS);
         setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 14, fill", "[grow, fill]", "[]10[]12[grow, fill]"));
 
@@ -129,38 +133,6 @@ public class MasterMenuPanel extends JPanel {
         add(bar, "growx");
     }
 
-    private JButton createDangerButton(String text, int radius, JButton referenceButton) {
-        java.awt.Color normalBg = new java.awt.Color(220, 38, 38);
-        java.awt.Color hoverBg = new java.awt.Color(185, 28, 28);
-        JButton btn = new JButton(text) {
-            @Override
-            protected void paintComponent(java.awt.Graphics g) {
-                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(getModel().isRollover() ? hoverBg : normalBg);
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), radius, radius);
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        btn.setForeground(java.awt.Color.WHITE);
-        btn.setFocusPainted(false);
-        btn.setBorderPainted(false);
-        btn.setContentAreaFilled(false);
-        btn.setOpaque(false);
-        btn.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-        if (referenceButton != null) {
-            btn.setFont(referenceButton.getFont());
-            btn.setMargin(referenceButton.getMargin());
-            btn.putClientProperty(FlatClientProperties.STYLE, referenceButton.getClientProperty(FlatClientProperties.STYLE));
-            java.awt.Dimension refPref = referenceButton.getPreferredSize();
-            if (refPref != null && refPref.height > 0) {
-                btn.setPreferredSize(new java.awt.Dimension(Math.max(refPref.width, btn.getPreferredSize().width), refPref.height));
-            }
-        }
-        return btn;
-    }
-
     private void initTableCard() {
         RoundedPanel card = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         card.setLayout(new BorderLayout());
@@ -172,11 +144,7 @@ public class MasterMenuPanel extends JPanel {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
-            
-            
         };
-
-        
 
         tblMenu = new JTable(tableModel);
         applyStatusCellRenderer(tblMenu, 5);
@@ -193,13 +161,13 @@ public class MasterMenuPanel extends JPanel {
         if (table == null || statusColumnIndex < 0 || statusColumnIndex >= table.getColumnModel().getColumnCount()) {
             return;
         }
-        table.getColumnModel().getColumn(statusColumnIndex).setCellRenderer(new javax.swing.table.DefaultTableCellRenderer() {
+        table.getColumnModel().getColumn(statusColumnIndex).setCellRenderer(new DefaultTableCellRenderer() {
             @Override
-            public java.awt.Component getTableCellRendererComponent(
+            public Component getTableCellRendererComponent(
                     JTable tbl, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
-                java.awt.Component c = super.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
+                Component c = super.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
                 setOpaque(true);
-                setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
+                setHorizontalAlignment(SwingConstants.CENTER);
 
                 boolean isAktif = false;
                 boolean isNonaktif = false;
@@ -227,11 +195,11 @@ public class MasterMenuPanel extends JPanel {
 
                 if (!isSelected) {
                     if (isAktif) {
-                        c.setBackground(new java.awt.Color(220, 252, 231));
-                        c.setForeground(new java.awt.Color(22, 101, 52));
+                        c.setBackground(new Color(220, 252, 231));
+                        c.setForeground(new Color(22, 101, 52));
                     } else if (isNonaktif) {
-                        c.setBackground(new java.awt.Color(254, 226, 226));
-                        c.setForeground(new java.awt.Color(153, 27, 27));
+                        c.setBackground(new Color(254, 226, 226));
+                        c.setForeground(new Color(153, 27, 27));
                     } else {
                         c.setBackground(tbl.getBackground());
                         c.setForeground(tbl.getForeground());
@@ -242,27 +210,18 @@ public class MasterMenuPanel extends JPanel {
         });
     }
 
+    @Override
+    public void refreshData() {
+        reloadData();
+    }
+
     public void reloadData() {
         String kat = (String) cmbKategoriFilter.getSelectedItem();
         String kw = txtSearch.getText();
         controller.loadMenus(
                 kat,
                 kw,
-                menus -> {
-                    currentMenus = menus;
-                    tableModel.setRowCount(0);
-                    for (MenuItem m : menus) {
-                        tableModel.addRow(new Object[]{
-                            m.getKodeMenu(),
-                            m.getNamaMenu(),
-                            m.getKategori(),
-                            ThemeConfig.formatRupiah(m.getHargaRegular()),
-                            m.getHargaLarge() > 0 ? ThemeConfig.formatRupiah(m.getHargaLarge()) : "-",
-                            m.isActive() ? "Aktif" : "Nonaktif",
-                            m.getDeskripsi()
-                        });
-                    }
-                },
+                this::renderMenuTable,
                 err -> JOptionPane.showMessageDialog(
                         SwingUtilities.getWindowAncestor(this),
                         err,
@@ -276,22 +235,24 @@ public class MasterMenuPanel extends JPanel {
         controller.loadMenus(
                 kat,
                 kw,
-                menus -> {
-                    currentMenus = menus;
-                    tableModel.setRowCount(0);
-                    for (MenuItem m : menus) {
-                        tableModel.addRow(new Object[]{
-                            m.getKodeMenu(),
-                            m.getNamaMenu(),
-                            m.getKategori(),
-                            ThemeConfig.formatRupiah(m.getHargaRegular()),
-                            m.getHargaLarge() > 0 ? ThemeConfig.formatRupiah(m.getHargaLarge()) : "-",
-                            m.isActive() ? "Aktif" : "Nonaktif",
-                            m.getDeskripsi()
-                        });
-                    }
-                },
+                this::renderMenuTable,
                 err -> System.err.println("Silent master menu sync failed: " + err));
+    }
+
+    private void renderMenuTable(List<MenuItem> menus) {
+        currentMenus = menus;
+        tableModel.setRowCount(0);
+        for (MenuItem m : menus) {
+            tableModel.addRow(new Object[]{
+                m.getKodeMenu(),
+                m.getNamaMenu(),
+                m.getKategori(),
+                ThemeConfig.formatRupiah(m.getHargaRegular()),
+                m.getHargaLarge() > 0 ? ThemeConfig.formatRupiah(m.getHargaLarge()) : "-",
+                m.isActive() ? "Aktif" : "Nonaktif",
+                m.getDeskripsi()
+            });
+        }
     }
 
     private MenuItem getSelectedMenu() {
@@ -417,8 +378,8 @@ public class MasterMenuPanel extends JPanel {
         dialog.setVisible(true);
     }
 
+    @Override
     public void applyResponsiveBreakpoint(int windowWidth) {
-        lblTitle.setFont(windowWidth < 850 ? ThemeConfig.FONT_TITLE_COMPACT : ThemeConfig.FONT_TITLE);
-        setBorder(windowWidth < 850 ? new EmptyBorder(14, 16, 14, 16) : new EmptyBorder(20, 24, 20, 24));
+        applyStandardResponsiveLayout(windowWidth);
     }
 }

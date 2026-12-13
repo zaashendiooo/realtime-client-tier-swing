@@ -24,11 +24,8 @@ import javax.swing.table.DefaultTableModel;
 import model.manager.RingkasanOmzet;
 import net.miginfocom.swing.MigLayout;
 
-public class DashboardManagerPanel extends JPanel {
+public class DashboardManagerPanel extends BaseManagerPanel {
 
-    private final ManagerController controller = new ManagerController();
-
-    private JLabel lblTitle;
     private JLabel lblOmzetVal;
     private JLabel lblOmzetNote;
     private JLabel lblTrxVal;
@@ -42,6 +39,11 @@ public class DashboardManagerPanel extends JPanel {
     private DefaultTableModel recentTableModel;
 
     public DashboardManagerPanel() {
+        this(new ManagerController());
+    }
+
+    public DashboardManagerPanel(ManagerController controller) {
+        super(controller);
         setBackground(ThemeConfig.BG_CANVAS);
         setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 16, fill", "[grow, fill]", "[]12[]14[grow, fill]"));
 
@@ -160,33 +162,14 @@ public class DashboardManagerPanel extends JPanel {
         add(split, "grow");
     }
 
+    @Override
+    public void refreshData() {
+        reloadData();
+    }
+
     public void reloadData() {
         controller.loadRingkasan(
-                data -> {
-                    lblOmzetVal.setText(ThemeConfig.formatRupiah(data.getTotalOmzetHariIni()));
-                    lblOmzetNote.setText("Tersinkronisasi dengan database");
-                    lblTrxVal.setText(data.getTotalTransaksi() + " Nota");
-                    lblTrxNote.setText("Status pesanan aktif & selesai");
-                    lblBestVal.setText(data.getMenuTerlaris() != null ? data.getMenuTerlaris() : "-");
-                    lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual");
-                    lblAvgVal.setText(ThemeConfig.formatRupiah(data.getRataRataOrder()));
-                    lblAvgNote.setText("Per transaksi berhasil");
-
-                    chartPanel.setData(data.getHourlySales());
-
-                    recentTableModel.setRowCount(0);
-                    if (data.getRecentTransactions() != null) {
-                        for (RingkasanOmzet.RecentTx tx : data.getRecentTransactions()) {
-                            recentTableModel.addRow(new Object[]{
-                                tx.getKodeTransaksi(),
-                                tx.getNamaPelanggan(),
-                                tx.getMetodePembayaran(),
-                                ThemeConfig.formatRupiah(tx.getTotalHarga()),
-                                tx.getStatusPesanan().toUpperCase()
-                            });
-                        }
-                    }
-                },
+                this::renderDashboardData,
                 err -> JOptionPane.showMessageDialog(
                         SwingUtilities.getWindowAncestor(this),
                         err,
@@ -194,9 +177,44 @@ public class DashboardManagerPanel extends JPanel {
                         JOptionPane.WARNING_MESSAGE));
     }
 
+    public void reloadDataSilently() {
+        controller.loadRingkasan(
+                this::renderDashboardData,
+                err -> System.err.println("Silent manager dashboard sync failed: " + err));
+    }
+
+    private void renderDashboardData(RingkasanOmzet data) {
+        lblOmzetVal.setText(ThemeConfig.formatRupiah(data.getTotalOmzetHariIni()));
+        lblOmzetNote.setText("Tersinkronisasi dengan database");
+        lblTrxVal.setText(data.getTotalTransaksi() + " Nota");
+        lblTrxNote.setText("Status pesanan aktif & selesai");
+        lblBestVal.setText(data.getMenuTerlaris() != null ? data.getMenuTerlaris() : "-");
+        lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual");
+        lblAvgVal.setText(ThemeConfig.formatRupiah(data.getRataRataOrder()));
+        lblAvgNote.setText("Per transaksi berhasil");
+
+        chartPanel.setData(data.getHourlySales());
+
+        recentTableModel.setRowCount(0);
+        for (RingkasanOmzet.RecentTx tx : data.getRecentTransactions()) {
+            String status = tx.getStatusPesanan() != null ? tx.getStatusPesanan().toUpperCase() : "-";
+            recentTableModel.addRow(new Object[]{
+                tx.getKodeTransaksi(),
+                tx.getNamaPelanggan(),
+                tx.getMetodePembayaran(),
+                ThemeConfig.formatRupiah(tx.getTotalHarga()),
+                status
+            });
+        }
+    }
+
+    @Override
     public void applyResponsiveBreakpoint(int windowWidth) {
-        lblTitle.setFont(windowWidth < 850 ? ThemeConfig.FONT_TITLE_COMPACT : ThemeConfig.FONT_TITLE);
-        setBorder(windowWidth < 850 ? new EmptyBorder(14, 16, 14, 16) : new EmptyBorder(20, 24, 20, 24));
+        applyStandardResponsiveLayout(windowWidth);
+    }
+
+    public void onRealtimeEvent(String eventName, model.kasir.Transaksi trx, String timestamp) {
+        SwingUtilities.invokeLater(this::reloadDataSilently);
     }
 
     private static final class HourlyChartPanel extends JPanel {
@@ -273,41 +291,5 @@ public class DashboardManagerPanel extends JPanel {
                 g2.dispose();
             }
         }
-    }
-
-
-
-    public void reloadDataSilently() {
-        controller.loadRingkasan(
-                data -> {
-                    lblOmzetVal.setText(ThemeConfig.formatRupiah(data.getTotalOmzetHariIni()));
-                    lblOmzetNote.setText("Tersinkronisasi dengan database");
-                    lblTrxVal.setText(data.getTotalTransaksi() + " Nota");
-                    lblTrxNote.setText("Status pesanan aktif & selesai");
-                    lblBestVal.setText(data.getMenuTerlaris() != null ? data.getMenuTerlaris() : "-");
-                    lblBestNote.setText(data.getMenuTerlarisQty() + " cup/item terjual");
-                    lblAvgVal.setText(ThemeConfig.formatRupiah(data.getRataRataOrder()));
-                    lblAvgNote.setText("Per transaksi berhasil");
-
-                    chartPanel.setData(data.getHourlySales());
-
-                    recentTableModel.setRowCount(0);
-                    if (data.getRecentTransactions() != null) {
-                        for (RingkasanOmzet.RecentTx tx : data.getRecentTransactions()) {
-                            recentTableModel.addRow(new Object[]{
-                                tx.getKodeTransaksi(),
-                                tx.getNamaPelanggan(),
-                                tx.getMetodePembayaran(),
-                                ThemeConfig.formatRupiah(tx.getTotalHarga()),
-                                tx.getStatusPesanan().toUpperCase()
-                            });
-                        }
-                    }
-                },
-                err -> System.err.println("Silent manager dashboard sync failed: " + err));
-    }
-
-    public void onRealtimeEvent(String eventName, model.kasir.Transaksi trx, String timestamp) {
-        javax.swing.SwingUtilities.invokeLater(this::reloadDataSilently);
     }
 }

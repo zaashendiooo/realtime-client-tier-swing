@@ -9,9 +9,6 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,21 +36,24 @@ import javax.swing.table.DefaultTableModel;
 import model.manager.KaryawanAccount;
 import net.miginfocom.swing.MigLayout;
 
-public class KelolaPenggunaPanel extends JPanel {
+public class KelolaPenggunaPanel extends BaseManagerPanel {
 
     private static final String[] ROLE_FILTERS = {"Semua", "KASIR", "BARISTA", "MANAGER"};
 
-    private final ManagerController controller = new ManagerController();
     private List<KaryawanAccount> currentUsers = new ArrayList<>();
     private final Map<String, JButton> roleFilterButtons = new LinkedHashMap<>();
 
-    private JLabel lblTitle;
     private JTextField txtSearch;
     private String selectedRoleFilter = "Semua";
     private DefaultTableModel tableModel;
     private JTable tblUsers;
 
     public KelolaPenggunaPanel() {
+        this(new ManagerController());
+    }
+
+    public KelolaPenggunaPanel(ManagerController controller) {
+        super(controller);
         setBackground(ThemeConfig.BG_CANVAS);
         setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 14, fill", "[grow, fill]", "[]10[]12[grow, fill]"));
 
@@ -167,38 +167,6 @@ public class KelolaPenggunaPanel extends JPanel {
         }
     }
 
-    private JButton createDangerButton(String text, int radius, JButton referenceButton) {
-        Color normalBg = new Color(220, 38, 38);
-        Color hoverBg = new Color(185, 28, 28);
-        JButton btn = new JButton(text) {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(getModel().isRollover() ? hoverBg : normalBg);
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), radius, radius);
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        btn.setForeground(Color.WHITE);
-        btn.setFocusPainted(false);
-        btn.setBorderPainted(false);
-        btn.setContentAreaFilled(false);
-        btn.setOpaque(false);
-        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        if (referenceButton != null) {
-            btn.setFont(referenceButton.getFont());
-            btn.setMargin(referenceButton.getMargin());
-            btn.putClientProperty(FlatClientProperties.STYLE, referenceButton.getClientProperty(FlatClientProperties.STYLE));
-            Dimension refPref = referenceButton.getPreferredSize();
-            if (refPref != null && refPref.height > 0) {
-                btn.setPreferredSize(new Dimension(Math.max(refPref.width, btn.getPreferredSize().width), refPref.height));
-            }
-        }
-        return btn;
-    }
-
     private void initTableCard() {
         RoundedPanel card = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         card.setLayout(new BorderLayout());
@@ -244,6 +212,11 @@ public class KelolaPenggunaPanel extends JPanel {
                 return c;
             }
         });
+    }
+
+    @Override
+    public void refreshData() {
+        reloadData();
     }
 
     public void reloadData() {
@@ -358,12 +331,20 @@ public class KelolaPenggunaPanel extends JPanel {
 
         JButton btnSimpan = ThemeConfig.createPrimaryCobaltButton("Simpan Akun", 8);
         btnSimpan.addActionListener(e -> {
-            KaryawanAccount payload = isEdit ? existing : new KaryawanAccount();
-            payload.setNama(txtNama.getText().trim());
-            payload.setUsername(txtUsername.getText().trim());
-            payload.setPassword(new String(txtPassword.getPassword()));
-            payload.setRole((String) cmbRole.getSelectedItem());
-            payload.setActive(chkActive.isSelected());
+            KaryawanAccount payload = new KaryawanAccount();
+            if (isEdit) {
+                payload.setId(existing.getId());
+            }
+            try {
+                payload.setNama(txtNama.getText());
+                payload.setUsername(txtUsername.getText());
+                payload.setPassword(new String(txtPassword.getPassword()));
+                payload.setRole((String) cmbRole.getSelectedItem());
+                payload.setActive(chkActive.isSelected());
+            } catch (IllegalArgumentException ex) {
+                JOptionPane.showMessageDialog(dialog, ex.getMessage(), "Input Tidak Valid", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
 
             controller.saveUser(
                     payload,
@@ -383,8 +364,8 @@ public class KelolaPenggunaPanel extends JPanel {
         dialog.setVisible(true);
     }
 
+    @Override
     public void applyResponsiveBreakpoint(int windowWidth) {
-        lblTitle.setFont(windowWidth < 850 ? ThemeConfig.FONT_TITLE_COMPACT : ThemeConfig.FONT_TITLE);
-        setBorder(windowWidth < 850 ? new EmptyBorder(14, 16, 14, 16) : new EmptyBorder(20, 24, 20, 24));
+        applyStandardResponsiveLayout(windowWidth);
     }
 }

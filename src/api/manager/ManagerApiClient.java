@@ -13,8 +13,18 @@ import model.manager.KaryawanAccount;
 import model.manager.LaporanResult;
 import model.manager.RingkasanOmzet;
 
-public class ManagerApiClient {
+/**
+ * Implementasi REST client Modul Manager yang mengimplementasikan keempat interface
+ * tersegregasi ({@link IManagerDashboardApi}, {@link IManagerReportApi},
+ * {@link IManagerMenuApi}, {@link IManagerUserApi}).
+ */
+public class ManagerApiClient implements
+        IManagerDashboardApi,
+        IManagerReportApi,
+        IManagerMenuApi,
+        IManagerUserApi {
 
+    @Override
     public RingkasanOmzet fetchRingkasanOmzet() throws Exception {
         String json = ApiClient.get("/manager/dashboard");
         Type type = new TypeToken<ApiResponse<RingkasanOmzet>>() { }.getType();
@@ -27,6 +37,7 @@ public class ManagerApiClient {
 
     // ==================== CRUD MASTER MENU (TANPA STOK) ====================
 
+    @Override
     public List<MenuItem> fetchMenus(String kategori, String keyword) throws Exception {
         String path = "/manager/manager-menu?kategori=" + encode(kategori) + "&q=" + encode(keyword);
         String json = ApiClient.get(path);
@@ -35,6 +46,7 @@ public class ManagerApiClient {
         return (resp != null && resp.getData() != null) ? resp.getData() : new ArrayList<>();
     }
 
+    @Override
     public MenuItem createMenu(MenuItem item) throws Exception {
         String json = ApiClient.post("/manager/manager-menu", item);
         Type type = new TypeToken<ApiResponse<MenuItem>>() { }.getType();
@@ -42,6 +54,7 @@ public class ManagerApiClient {
         return resp != null ? resp.getData() : null;
     }
 
+    @Override
     public MenuItem updateMenu(String id, MenuItem item) throws Exception {
         String json = ApiClient.put("/manager/manager-menu/" + id, item);
         Type type = new TypeToken<ApiResponse<MenuItem>>() { }.getType();
@@ -49,12 +62,14 @@ public class ManagerApiClient {
         return resp != null ? resp.getData() : null;
     }
 
+    @Override
     public void deleteMenu(String id) throws Exception {
         ApiClient.delete("/manager/manager-menu/" + id);
     }
 
     // ==================== CRUD PENGGUNA / KARYAWAN ====================
 
+    @Override
     public List<KaryawanAccount> fetchUsers(String role, String keyword) throws Exception {
         String path = "/manager/user?role=" + encode(role) + "&q=" + encode(keyword);
         String json = ApiClient.get(path);
@@ -63,6 +78,7 @@ public class ManagerApiClient {
         return (resp != null && resp.getData() != null) ? resp.getData() : new ArrayList<>();
     }
 
+    @Override
     public KaryawanAccount createUser(KaryawanAccount account) throws Exception {
         String json = ApiClient.post("/manager/user", account);
         Type type = new TypeToken<ApiResponse<KaryawanAccount>>() { }.getType();
@@ -70,6 +86,7 @@ public class ManagerApiClient {
         return resp != null ? resp.getData() : null;
     }
 
+    @Override
     public KaryawanAccount updateUser(String id, KaryawanAccount account) throws Exception {
         String json = ApiClient.put("/manager/user/" + id, account);
         Type type = new TypeToken<ApiResponse<KaryawanAccount>>() { }.getType();
@@ -77,12 +94,14 @@ public class ManagerApiClient {
         return resp != null ? resp.getData() : null;
     }
 
+    @Override
     public void deleteUser(String id) throws Exception {
         ApiClient.delete("/manager/user/" + id);
     }
 
     // ==================== LAPORAN PENJUALAN ====================
 
+    @Override
     public LaporanResult fetchLaporan(String jenis, String startDate, String endDate) throws Exception {
         String path = "/manager/laporan?jenis=" + encode(jenis)
                 + "&start=" + encode(startDate)
