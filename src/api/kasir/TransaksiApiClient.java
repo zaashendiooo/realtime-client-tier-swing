@@ -19,7 +19,7 @@ import model.kasir.MetodePembayaran;
 import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 
-public class TransaksiApiClient implements IKasirTransaksiApi {
+public class TransaksiApiClient implements TransaksiReader, TransaksiWriter {
     private static final DateTimeFormatter NOTA_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final List<MetodePembayaran> MOCK_METODE = Arrays.asList(
             new MetodePembayaran(1, "Tunai", "Pembayaran uang tunai dengan hitung kembalian"),

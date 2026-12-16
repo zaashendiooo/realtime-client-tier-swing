@@ -1,6 +1,5 @@
 package view.kasir;
 
-import common.config.AppConfig;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import java.awt.BorderLayout;
@@ -12,8 +11,7 @@ import java.awt.Window;
 import java.awt.print.PrinterException;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.util.Objects;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -22,27 +20,51 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.border.EmptyBorder;
-import model.kasir.DetailTransaksi;
 import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
 public class StrukDialog extends BaseKasirDialog {
-    private static final int RECEIPT_CHAR_WIDTH = 42;
+    private static final int DEFAULT_RECEIPT_CHAR_WIDTH = 42;
 
     private final Transaksi transaksi;
+    private final StrukFormatter formatter;
+    private final StrukPrintable printer;
+    private final StrukExportable exporter;
     private RoundedPanel paperCard;
     private JTextArea txtReceipt;
 
     public StrukDialog(Window owner, Transaksi transaksi) {
-        super(owner, "Struk Pembelian • " + transaksi.getNoNota(), ThemeConfig.BG_CANVAS);
+        this(owner, transaksi, new StrukFormatter(DEFAULT_RECEIPT_CHAR_WIDTH), new StrukPrinterService(),
+                new StrukFileExporter());
+    }
+
+    public StrukDialog(
+            Window owner,
+            Transaksi transaksi,
+            StrukPrintable printer,
+            StrukExportable exporter) {
+        this(owner, transaksi, new StrukFormatter(DEFAULT_RECEIPT_CHAR_WIDTH), printer, exporter);
+    }
+
+    public StrukDialog(
+            Window owner,
+            Transaksi transaksi,
+            StrukFormatter formatter,
+            StrukPrintable printer,
+            StrukExportable exporter) {
+        super(owner, "Struk Pembelian • " + Objects.requireNonNull(transaksi, "transaksi tidak boleh null").getNoNota(),
+                ThemeConfig.BG_CANVAS);
         this.transaksi = transaksi;
+        this.formatter = Objects.requireNonNull(formatter, "formatter tidak boleh null");
+        this.printer = Objects.requireNonNull(printer, "printer tidak boleh null");
+        this.exporter = Objects.requireNonNull(exporter, "exporter tidak boleh null");
 
         configureDialogLayout(new MigLayout("wrap 1, insets 20, gapy 14, fill", "[grow, fill]"));
         buildDialogUI(owner);
     }
 
     public static int getReceiptCharWidth() {
-        return RECEIPT_CHAR_WIDTH;
+        return DEFAULT_RECEIPT_CHAR_WIDTH;
     }
 
     @Override
@@ -66,7 +88,7 @@ public class StrukDialog extends BaseKasirDialog {
         paperCard.setLayout(new BorderLayout());
         paperCard.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        txtReceipt = new JTextArea(buildReceiptText());
+        txtReceipt = new JTextArea(formatter.format(transaksi));
         txtReceipt.setEditable(false);
         txtReceipt.setFocusable(false);
         if (txtReceipt.getCaret() != null) {
@@ -80,7 +102,7 @@ public class StrukDialog extends BaseKasirDialog {
 
         FontMetrics fm = txtReceipt.getFontMetrics(ThemeConfig.FONT_MONO);
         int receiptPixelWidth = Math.max(
-                fm.charWidth('=') * RECEIPT_CHAR_WIDTH + 8,
+                fm.charWidth('=') * formatter.getReceiptWidth() + 8,
                 txtReceipt.getPreferredSize().width + 4);
         int prefHeight = txtReceipt.getPreferredSize().height;
         int receiptHeight = Math.min(480, Math.max(250, prefHeight + 12));
@@ -136,7 +158,7 @@ public class StrukDialog extends BaseKasirDialog {
 
         if (choice == 0) {
             try {
-                boolean printed = txtReceipt.print();
+                boolean printed = printer.print(txtReceipt);
                 if (printed) {
                     JOptionPane.showMessageDialog(
                             this,
@@ -156,7 +178,7 @@ public class StrukDialog extends BaseKasirDialog {
             chooser.setSelectedFile(new File(transaksi.getNoNota() + ".txt"));
             if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
                 try {
-                    Files.writeString(chooser.getSelectedFile().toPath(), txtReceipt.getText(), StandardCharsets.UTF_8);
+                    exporter.exportToFile(chooser.getSelectedFile(), txtReceipt.getText());
                     JOptionPane.showMessageDialog(
                             this,
                             "Struk berhasil disimpan ke:\n" + chooser.getSelectedFile().getAbsolutePath(),
@@ -171,65 +193,6 @@ public class StrukDialog extends BaseKasirDialog {
                 }
             }
         }
-    }
-
-    private String buildReceiptText() {
-        String line = "=".repeat(RECEIPT_CHAR_WIDTH);
-        String dash = "-".repeat(RECEIPT_CHAR_WIDTH);
-        StringBuilder sb = new StringBuilder();
-
-        sb.append(centerText("ComPOS - KOPI KENANGAN", RECEIPT_CHAR_WIDTH)).append('\n');
-        sb.append(centerText(AppConfig.OUTLET_INFO, RECEIPT_CHAR_WIDTH)).append('\n');
-        sb.append(centerText(AppConfig.OUTLET_ADDRESS, RECEIPT_CHAR_WIDTH)).append('\n');
-        if (AppConfig.OUTLET_PHONE != null && !AppConfig.OUTLET_PHONE.isBlank()) {
-            sb.append(centerText(AppConfig.OUTLET_PHONE, RECEIPT_CHAR_WIDTH)).append('\n');
-        }
-        sb.append(line).append('\n');
-        sb.append(String.format("%-11s: %s%n", "No. Nota", transaksi.getNoNota()));
-        sb.append(String.format("%-11s: %s WIB%n", "Waktu", transaksi.getWaktuFormatted()));
-        sb.append(String.format("%-11s: %s%n", "Kasir", transaksi.getNamaKasir()));
-        sb.append(String.format("%-11s: %s%n", "Customer", transaksi.getNamaPelanggan()));
-        sb.append(String.format("%-11s: %s%n", "Metode", transaksi.getMetodePembayaran()));
-        sb.append(dash).append('\n');
-
-        for (DetailTransaksi d : transaksi.getDetailItems()) {
-            sb.append(d.getNamaMenu()).append('\n');
-            if (d.getRingkasanVarian() != null && !d.getRingkasanVarian().isBlank()) {
-                sb.append("  ").append(d.getRingkasanVarian()).append('\n');
-            }
-            if (d.getCatatan() != null && !d.getCatatan().isBlank()) {
-                sb.append("  Catatan: ").append(d.getCatatan()).append('\n');
-            }
-            String leftQty = String.format("  %dx @ %s", d.getQty(), ThemeConfig.formatRupiah(d.getHargaSatuan()));
-            String rightSub = ThemeConfig.formatRupiah(d.getSubtotal());
-            sb.append(padColumns(leftQty, rightSub, RECEIPT_CHAR_WIDTH)).append('\n');
-        }
-
-        sb.append(dash).append('\n');
-        sb.append(padColumns("TOTAL BAYAR", ThemeConfig.formatRupiah(transaksi.getTotalBayar()), RECEIPT_CHAR_WIDTH)).append('\n');
-        sb.append(padColumns("Bayar (" + transaksi.getMetodePembayaran() + ")",
-                ThemeConfig.formatRupiah(transaksi.getUangDiterima()), RECEIPT_CHAR_WIDTH)).append('\n');
-        sb.append(padColumns("Kembalian", ThemeConfig.formatRupiah(transaksi.getKembalian()), RECEIPT_CHAR_WIDTH)).append('\n');
-        sb.append(line).append('\n');
-        sb.append(centerText("Status: " + transaksi.getStatus(), RECEIPT_CHAR_WIDTH)).append('\n');
-        sb.append(centerText("Terima kasih & selamat menikmati!", RECEIPT_CHAR_WIDTH)).append('\n');
-        return sb.toString();
-    }
-
-    private String padColumns(String left, String right, int width) {
-        int spaces = Math.max(1, width - left.length() - right.length());
-        return left + " ".repeat(spaces) + right;
-    }
-
-    private String centerText(String text, int width) {
-        if (text == null) {
-            return "";
-        }
-        if (text.length() >= width) {
-            return text;
-        }
-        int leftPad = (width - text.length()) / 2;
-        return " ".repeat(leftPad) + text;
     }
 
     public JTextArea getTxtReceipt() {

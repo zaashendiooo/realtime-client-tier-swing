@@ -6,8 +6,8 @@ import model.kasir.MetodePembayaran;
 import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 
-public interface IKasirTransaksiApi {
-    List<MetodePembayaran> fetchMetodePembayaran();
+public interface TransaksiReader {
+    List<Transaksi> fetchAllTransaksi() throws Exception;
 
     TransaksiPageResponse fetchTransaksiPage(int page, int limit) throws Exception;
 
@@ -19,7 +19,5 @@ public interface IKasirTransaksiApi {
             LocalDate dari,
             LocalDate sampai) throws Exception;
 
-    List<Transaksi> fetchAllTransaksi() throws Exception;
-
-    Transaksi saveTransaksi(Transaksi transaksi) throws Exception;
+    List<MetodePembayaran> fetchMetodePembayaran();
 }

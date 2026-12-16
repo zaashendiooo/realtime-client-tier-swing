@@ -1,7 +1,7 @@
 package controller.kasir;
 
-import api.kasir.IKasirTransaksiApi;
 import api.kasir.TransaksiApiClient;
+import api.kasir.TransaksiReader;
 import common.config.AppConfig;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -28,7 +28,7 @@ public class TransaksiController {
         ID_SYMBOLS.setDecimalSeparator(',');
     }
 
-    private final IKasirTransaksiApi transaksiApiClient;
+    private final TransaksiReader transaksiReader;
     private final List<Transaksi> currentPageItems = new ArrayList<>();
 
     private String filterNoNota = "";
@@ -46,8 +46,8 @@ public class TransaksiController {
         this(new TransaksiApiClient());
     }
 
-    public TransaksiController(IKasirTransaksiApi transaksiApiClient) {
-        this.transaksiApiClient = Objects.requireNonNull(transaksiApiClient, "transaksiApiClient tidak boleh null");
+    public TransaksiController(TransaksiReader transaksiReader) {
+        this.transaksiReader = Objects.requireNonNull(transaksiReader, "transaksiReader tidak boleh null");
         if (AppConfig.USE_MOCK_DATA) {
             try {
                 loadTransaksiSync();
@@ -72,7 +72,7 @@ public class TransaksiController {
 
         final long seq = ++requestSequence;
         LoadTransaksiWorker worker = new LoadTransaksiWorker(
-                transaksiApiClient,
+                transaksiReader,
                 currentPage,
                 DEFAULT_PAGE_SIZE,
                 filterNoNota,
@@ -101,7 +101,7 @@ public class TransaksiController {
     }
 
     public void loadTransaksiSync() throws Exception {
-        TransaksiPageResponse pageResponse = transaksiApiClient.fetchTransaksiPage(
+        TransaksiPageResponse pageResponse = transaksiReader.fetchTransaksiPage(
                 currentPage,
                 DEFAULT_PAGE_SIZE,
                 filterNoNota,

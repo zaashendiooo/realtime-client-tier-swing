@@ -1,13 +1,13 @@
 package worker.kasir;
 
-import api.kasir.IKasirTransaksiApi;
+import api.kasir.TransaksiReader;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.function.Consumer;
 import model.kasir.TransaksiPageResponse;
 
 public class LoadTransaksiWorker extends BaseKasirWorker<TransaksiPageResponse> {
-    private final IKasirTransaksiApi transaksiApiClient;
+    private final TransaksiReader transaksiReader;
     private final int page;
     private final int limit;
     private final String noNota;
@@ -17,16 +17,16 @@ public class LoadTransaksiWorker extends BaseKasirWorker<TransaksiPageResponse> 
     private final Consumer<TransaksiPageResponse> onSuccess;
 
     public LoadTransaksiWorker(
-            IKasirTransaksiApi transaksiApiClient,
+            TransaksiReader transaksiReader,
             int page,
             int limit,
             Consumer<TransaksiPageResponse> onSuccess,
             Consumer<String> onError) {
-        this(transaksiApiClient, page, limit, null, "Semua", null, null, onSuccess, onError);
+        this(transaksiReader, page, limit, null, "Semua", null, null, onSuccess, onError);
     }
 
     public LoadTransaksiWorker(
-            IKasirTransaksiApi transaksiApiClient,
+            TransaksiReader transaksiReader,
             int page,
             int limit,
             String noNota,
@@ -36,7 +36,7 @@ public class LoadTransaksiWorker extends BaseKasirWorker<TransaksiPageResponse> 
             Consumer<TransaksiPageResponse> onSuccess,
             Consumer<String> onError) {
         super("Gagal memuat riwayat transaksi", onError);
-        this.transaksiApiClient = Objects.requireNonNull(transaksiApiClient, "transaksiApiClient tidak boleh null");
+        this.transaksiReader = Objects.requireNonNull(transaksiReader, "transaksiReader tidak boleh null");
         this.page = page;
         this.limit = limit;
         this.noNota = noNota;
@@ -48,7 +48,7 @@ public class LoadTransaksiWorker extends BaseKasirWorker<TransaksiPageResponse> 
 
     @Override
     protected TransaksiPageResponse executeBackgroundTask() throws Exception {
-        return transaksiApiClient.fetchTransaksiPage(page, limit, noNota, metode, dari, sampai);
+        return transaksiReader.fetchTransaksiPage(page, limit, noNota, metode, dari, sampai);
     }
 
     @Override

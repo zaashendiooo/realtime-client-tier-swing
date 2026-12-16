@@ -29,12 +29,11 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import model.kasir.CartItem;
-import model.kasir.PembayaranFactory;
 import model.kasir.PembayaranStrategy;
 import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
-public class KeranjangPanel extends RoundedPanel {
+public class KeranjangPanel extends RoundedPanel implements RefreshableKasirView {
     private static final String CARD_EMPTY = "EMPTY";
     private static final String CARD_ITEMS = "ITEMS";
 
@@ -383,6 +382,11 @@ public class KeranjangPanel extends RoundedPanel {
         updatePaymentState();
     }
 
+    @Override
+    public void refreshView() {
+        refreshCart();
+    }
+
     public void refreshCart() {
         List<CartItem> items = controller.getCartItems();
         int totalQty = controller.getTotalCartQty();
@@ -518,8 +522,8 @@ public class KeranjangPanel extends RoundedPanel {
     private void updatePaymentState() {
         boolean hasItems = !controller.getCartItems().isEmpty();
         long total = controller.getTotalBayar();
-        PembayaranStrategy strategy = PembayaranFactory.create(selectedMethod);
-        boolean isTunai = "Tunai".equalsIgnoreCase(strategy.getNamaMetode());
+        PembayaranStrategy strategy = controller.resolvePembayaranStrategy(selectedMethod);
+        boolean requiresCash = strategy.requiresCashInput();
 
         if (!hasItems) {
             lblKembalianVal.setText("Rp 0");
@@ -528,7 +532,7 @@ public class KeranjangPanel extends RoundedPanel {
             return;
         }
 
-        if (!isTunai) {
+        if (!requiresCash) {
             lblKembalianVal.setText(ThemeConfig.formatRupiah(strategy.hitungKembalian(total, 0L)));
             lblKembalianVal.setForeground(ThemeConfig.SUCCESS);
             btnBayar.setEnabled(!processingCheckout);
@@ -562,8 +566,8 @@ public class KeranjangPanel extends RoundedPanel {
         }
 
         long total = controller.getTotalBayar();
-        long rawCash = "Tunai".equalsIgnoreCase(selectedMethod) ? parseCashInput() : total;
-        PembayaranStrategy strategy = PembayaranFactory.create(selectedMethod);
+        PembayaranStrategy strategy = controller.resolvePembayaranStrategy(selectedMethod);
+        long rawCash = strategy.requiresCashInput() ? parseCashInput() : total;
 
         try {
             strategy.validasi(total, rawCash);
@@ -571,9 +575,11 @@ public class KeranjangPanel extends RoundedPanel {
             JOptionPane.showMessageDialog(
                     SwingUtilities.getWindowAncestor(this),
                     "Uang bayar harus minimal sebesar Total Bayar (" + ThemeConfig.formatRupiah(total) + ").",
-                    "Pembayaran Tunai",
+                    "Pembayaran " + strategy.getNamaMetode(),
                     JOptionPane.WARNING_MESSAGE);
-            txtUangDiterima.requestFocusInWindow();
+            if (strategy.requiresCashInput()) {
+                txtUangDiterima.requestFocusInWindow();
+            }
             return;
         }
 

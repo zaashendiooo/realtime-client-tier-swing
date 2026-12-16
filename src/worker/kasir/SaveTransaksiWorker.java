@@ -1,7 +1,7 @@
 package worker.kasir;
 
-import api.kasir.IKasirMenuApi;
-import api.kasir.IKasirTransaksiApi;
+import api.kasir.StockDeductor;
+import api.kasir.TransaksiWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -11,31 +11,31 @@ import model.kasir.CartItem;
 import model.kasir.Transaksi;
 
 public class SaveTransaksiWorker extends BaseKasirWorker<Transaksi> {
-    private final IKasirTransaksiApi transaksiApiClient;
-    private final IKasirMenuApi menuApiClient;
+    private final TransaksiWriter transaksiWriter;
+    private final StockDeductor stockDeductor;
     private final Transaksi transaksi;
     private final List<CartItem> cartSnapshot;
     private final Consumer<Transaksi> onSuccess;
 
     public SaveTransaksiWorker(
-            IKasirTransaksiApi transaksiApiClient,
-            IKasirMenuApi menuApiClient,
+            TransaksiWriter transaksiWriter,
+            StockDeductor stockDeductor,
             Transaksi transaksi,
             List<CartItem> cartSnapshot,
             Consumer<Transaksi> onSuccess) {
-        this(transaksiApiClient, menuApiClient, transaksi, cartSnapshot, onSuccess, null);
+        this(transaksiWriter, stockDeductor, transaksi, cartSnapshot, onSuccess, null);
     }
 
     public SaveTransaksiWorker(
-            IKasirTransaksiApi transaksiApiClient,
-            IKasirMenuApi menuApiClient,
+            TransaksiWriter transaksiWriter,
+            StockDeductor stockDeductor,
             Transaksi transaksi,
             List<CartItem> cartSnapshot,
             Consumer<Transaksi> onSuccess,
             Consumer<String> onError) {
         super("Gagal menyimpan transaksi", onError);
-        this.transaksiApiClient = Objects.requireNonNull(transaksiApiClient, "transaksiApiClient tidak boleh null");
-        this.menuApiClient = Objects.requireNonNull(menuApiClient, "menuApiClient tidak boleh null");
+        this.transaksiWriter = Objects.requireNonNull(transaksiWriter, "transaksiWriter tidak boleh null");
+        this.stockDeductor = Objects.requireNonNull(stockDeductor, "stockDeductor tidak boleh null");
         this.transaksi = Objects.requireNonNull(transaksi, "transaksi tidak boleh null");
         this.cartSnapshot = cartSnapshot != null
                 ? Collections.unmodifiableList(new ArrayList<>(cartSnapshot))
@@ -45,8 +45,8 @@ public class SaveTransaksiWorker extends BaseKasirWorker<Transaksi> {
 
     @Override
     protected Transaksi executeBackgroundTask() throws Exception {
-        menuApiClient.deductStock(cartSnapshot);
-        return transaksiApiClient.saveTransaksi(transaksi);
+        stockDeductor.deductStock(cartSnapshot);
+        return transaksiWriter.saveTransaksi(transaksi);
     }
 
     @Override

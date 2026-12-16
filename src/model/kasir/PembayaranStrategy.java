@@ -10,4 +10,8 @@ public interface PembayaranStrategy {
     long hitungUangDiterima(long totalBayar, long uangDiterima);
 
     long hitungKembalian(long totalBayar, long uangDiterima);
+
+    default boolean requiresCashInput() {
+        return false;
+    }
 }

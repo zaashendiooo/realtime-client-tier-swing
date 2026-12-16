@@ -6,7 +6,7 @@ import common.theme.ThemeConfig;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
-public abstract class BaseKasirPanel extends JPanel {
+public abstract class BaseKasirPanel extends JPanel implements ResponsiveKasirView, RefreshableKasirView {
     private BreakpointCategory activeBreakpoint;
 
     protected BaseKasirPanel() {
@@ -56,7 +56,9 @@ public abstract class BaseKasirPanel extends JPanel {
         rebuildLayout(innerWidth);
     }
 
+    @Override
     public abstract void rebuildLayout(int innerWidth);
 
+    @Override
     public abstract void refreshView();
 }

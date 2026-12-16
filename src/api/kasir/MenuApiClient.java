@@ -12,7 +12,7 @@ import model.kasir.CartItem;
 import model.kasir.Kategori;
 import model.kasir.MenuItem;
 
-public class MenuApiClient implements IKasirMenuApi {
+public class MenuApiClient implements MenuReader, StockDeductor {
     private static final List<Kategori> MOCK_KATEGORI = Arrays.asList(
             new Kategori(1, "Coffee", true),
             new Kategori(2, "Non-Coffee", true),

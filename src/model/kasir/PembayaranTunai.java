@@ -24,4 +24,9 @@ public class PembayaranTunai extends BasePembayaran {
     public long hitungKembalian(long totalBayar, long uangDiterima) {
         return Math.max(0L, uangDiterima - sanitizeNominal(totalBayar));
     }
+
+    @Override
+    public boolean requiresCashInput() {
+        return true;
+    }
 }

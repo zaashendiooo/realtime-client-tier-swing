@@ -1,17 +1,13 @@
 package model.kasir;
 
 public final class PembayaranFactory {
-    private static final PembayaranStrategy TUNAI = new PembayaranTunai();
-    private static final PembayaranStrategy QRIS = new PembayaranQris();
+    private static final PembayaranRegistry DEFAULT_REGISTRY = PembayaranRegistry.createDefault();
 
     private PembayaranFactory() {
     }
 
     public static PembayaranStrategy create(String metodePembayaran) {
-        if (metodePembayaran != null && "QRIS".equalsIgnoreCase(metodePembayaran.trim())) {
-            return QRIS;
-        }
-        return TUNAI;
+        return DEFAULT_REGISTRY.resolve(metodePembayaran);
     }
 
     public static PembayaranStrategy create(MetodePembayaran metode) {
