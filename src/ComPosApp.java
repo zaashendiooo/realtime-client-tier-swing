@@ -42,17 +42,7 @@ import view.kasir.RiwayatTransaksiPanel;
 import view.kasir.StrukDialog;
 import view.kasir.TerminalKasirPanel;
 
-/**
- * Entry point utama Client-Tier Desktop ComPOS (Composed Point of Sale) — Kopi Kenangan.
- *
- * <p>Secara default membuka {@link LoginFrame}. Argumen opsional:
- * - {@code --login}      : Membuka LoginFrame terlebih dahulu (perilaku default).
- * - {@code --direct}     : Membuka MainFrame langsung untuk pintasan pengujian.
- * - {@code --smoke-test} : Menjalankan verifikasi end-to-end (live PHP+MySQL atau mock) & anti-clipping UI.
- * - {@code --ws-test}    : Menjalankan verifikasi E2E Realtime WebSocket 3-Tier.
- */
 public final class ComPosApp {
-
     private ComPosApp() {
     }
 
@@ -102,7 +92,6 @@ public final class ComPosApp {
                 throw new AssertionError("Default user session mismatch");
             }
 
-            // Verifikasi stabilitas pengurutan menu Habis ke paling bawah katalog Kasir
             KasirController sortCheck = new KasirController();
             sortCheck.loadMenusSync();
             List<MenuItem> initial = sortCheck.getFilteredMenus();
@@ -272,7 +261,6 @@ public final class ComPosApp {
             throw new AssertionError("Expected >= 3 live transactions, got " + page.getTotalItems());
         }
 
-        // Uji end-to-end input Nama Customer ("Budi Santoso") -> MySQL -> Riwayat -> Struk
         MenuItem sampleAmericano = menus.stream()
                 .filter(m -> "KK-CF-002".equals(m.getKodeMenu()))
                 .findFirst()
@@ -350,8 +338,6 @@ public final class ComPosApp {
                 frameRef.set(mf);
             });
 
-            // Tunggu LoadMenuWorker selesai memuat 12 menu dari server PHP (maks 5 detik)
-            // dan beri waktu hingga 1.5 detik bagi WebSocket handshake bila server port 3000 aktif
             long deadline = System.currentTimeMillis() + 5000L;
             long wsGraceDeadline = System.currentTimeMillis() + 1800L;
             while (System.currentTimeMillis() < deadline) {
@@ -505,7 +491,6 @@ public final class ComPosApp {
             mf.validate();
             verifyMainFrameGeometry(mf, uiSummary);
 
-            // Verifikasi dialog KustomisasiMenuDialog tanpa badge stok terpotong & tanpa angka stok
             KustomisasiMenuDialog kustomDlg = new KustomisasiMenuDialog(mf, sampleMenu, 49, null);
             kustomDlg.validate();
             if (!"Tersedia".equals(kustomDlg.getStockBadgeText())) {
@@ -521,13 +506,11 @@ public final class ComPosApp {
             }
             kustomDlg.dispose();
 
-            // Verifikasi KeranjangPanel memiliki field Nama Customer tinggi 36px
             if (mf.getTerminalKasirPanel().getKeranjangPanel().getTxtNamaPelanggan().getHeight() != 36) {
                 throw new AssertionError("Expected Keranjang txtNamaPelanggan height 36, got "
                         + mf.getTerminalKasirPanel().getKeranjangPanel().getTxtNamaPelanggan().getHeight());
             }
 
-            // Verifikasi tabel Riwayat Transaksi memiliki 8 kolom dengan Customer di indeks 2
             RiwayatTransaksiPanel rtpCols = mf.getRiwayatTransaksiPanel();
             if (rtpCols.getTblTransaksi().getColumnCount() != 8
                     || !"Customer".equals(rtpCols.getTblTransaksi().getColumnName(2))
@@ -537,7 +520,6 @@ public final class ComPosApp {
                 throw new AssertionError("RiwayatTransaksi table columns mismatch");
             }
 
-            // Verifikasi StrukDialog 42 karakter, non-focusable, non-editable, padding simetris, baris Customer ada
             StrukDialog strukDlg = new StrukDialog(mf, sampleTrx);
             strukDlg.validate();
             if (strukDlg.getTxtReceipt().isEditable() || strukDlg.getTxtReceipt().isFocusable()) {
@@ -562,7 +544,6 @@ public final class ComPosApp {
             }
             strukDlg.dispose();
 
-            // Verifikasi LoginFrame bersih tanpa nilai default
             LoginFrame lf = new LoginFrame();
             if (!lf.getUsernameText().isEmpty() || !lf.getPasswordText().isEmpty()) {
                 lf.dispose();
@@ -570,14 +551,12 @@ public final class ComPosApp {
             }
             lf.dispose();
 
-            // Verifikasi navigasi ke Transaksi & mulai loading state
             mf.navigateTo(MainFrame.CARD_TRANSAKSI);
             if (!MainFrame.CARD_TRANSAKSI.equals(mf.getActiveCardKey())) {
                 throw new AssertionError("Kasir failed navigating to TRANSAKSI");
             }
         });
 
-        // Tunggu RiwayatTransaksiPanel selesai memuat & menampilkan status "● Ready"
         long deadline = System.currentTimeMillis() + 5000L;
         while (System.currentTimeMillis() < deadline) {
             final boolean[] ready = {false};
@@ -606,10 +585,8 @@ public final class ComPosApp {
                 throw new AssertionError("Kasir failed returning to KASIR");
             }
 
-            // Verifikasi UI Responsif 6 threshold: 1440, 1280, 1024, 850, 680, 500
             verifyResponsiveWidthsAcrossKasir(mf);
 
-            // Verifikasi strict RBAC untuk BARISTA & MANAGER
             try {
                 UserSession.switchPreviewRole(Role.BARISTA);
                 MainFrame mfBarista = new MainFrame();
@@ -663,7 +640,6 @@ public final class ComPosApp {
             throw new AssertionError("Expected role badge KASIR, got " + mf.getRoleBadgeText());
         }
 
-        // Pastikan Brand Header & Top Header Bar sejajar tepat 56px
         Point brandTopLeft = SwingUtilities.convertPoint(
                 mf.getBrandHeader().getParent(), mf.getBrandHeader().getLocation(), mf.getContentPane());
         Point topBarTopLeft = SwingUtilities.convertPoint(
@@ -678,7 +654,6 @@ public final class ComPosApp {
                     + " (bottomY=" + topBottomY + ")");
         }
 
-        // Pastikan tombol footer sidebar tidak terpotong ke kanan
         Point switchLoc = SwingUtilities.convertPoint(
                 mf.getBtnSwitchAccount().getParent(),
                 mf.getBtnSwitchAccount().getLocation(),
@@ -689,7 +664,6 @@ public final class ComPosApp {
                     + switchRight + " vs " + mf.getSidebarContainer().getWidth());
         }
 
-        // Pastikan sidebar Kasir hanya menampilkan menu Kasir
         if (!Arrays.asList(MainFrame.CARD_TERMINAL_KASIR, MainFrame.CARD_TRANSAKSI)
                 .equals(mf.getVisibleNavKeys())) {
             throw new AssertionError("Expected strict KASIR nav items, got " + mf.getVisibleNavKeys());
@@ -774,7 +748,6 @@ public final class ComPosApp {
             mf.applyResponsiveBreakpoints(w);
             mf.validate();
 
-            // 1. Cek TopHeaderBar anti-overlap antara breadcrumb dan ProfileChip
             Point chipLoc = SwingUtilities.convertPoint(
                     mf.getProfileChip().getParent(),
                     mf.getProfileChip().getLocation(),
@@ -789,7 +762,6 @@ public final class ComPosApp {
                         + ", got " + mf.getTopHeaderBar().getHeight());
             }
 
-            // 2. Cek Sidebar vs CompactTopNavBar
             if (w <= ResponsiveBreakpoints.COMPACT_VIEW_MAX) {
                 if (mf.getSidebarContainer().isVisible() || !mf.getCompactTopNavBar().isVisible()) {
                     throw new AssertionError("Expected compact top nav bar at width " + w);
@@ -811,7 +783,6 @@ public final class ComPosApp {
                 }
             }
 
-            // 3. Cek TerminalKasirPanel & KeranjangPanel anti-overlap
             if (w <= ResponsiveBreakpoints.INTERMEDIATE_VIEW_MAX) {
                 if (!tkp.isStackedVerticalLayout()) {
                     throw new AssertionError("Expected stacked vertical layout at width " + w);
@@ -833,7 +804,6 @@ public final class ComPosApp {
                         + ", bTop=" + bTop + ", bBot=" + bBot + ", kpH=" + kp.getHeight());
             }
 
-            // 4. Cek RiwayatTransaksiPanel (filter bar tidak menabrak tabel/footer)
             rtp.rebuildLayout(w);
             rtp.validate();
             int filterBot = rtp.getFilterBarPanel().getY() + rtp.getFilterBarPanel().getHeight();

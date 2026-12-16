@@ -1,7 +1,19 @@
 {
-    "java.project.sourcePaths": ["src"],
+    "java.project.sourcePaths": [
+        "src"
+    ],
     "java.project.outputPath": "bin",
     "java.project.referencedLibraries": [
         "lib/**/*.jar"
-    ]
+    ],
+    "java.project.resourceFilters": [
+        "node_modules",
+        "\\.git",
+        "build",
+        "tubes"
+    ],
+    "files.watcherExclude": {
+        "**/bin/**": true,
+        "**/build/**": true
+    }
 }
