@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
@@ -20,8 +19,8 @@ import javax.swing.border.EmptyBorder;
 import model.kasir.CartItem;
 import model.kasir.MenuItem;
 import net.miginfocom.swing.MigLayout;
-public class KustomisasiMenuDialog extends JDialog {
 
+public class KustomisasiMenuDialog extends BaseKasirDialog {
     private static final Color AVAILABLE_BG = new Color(0xDC, 0xFC, 0xE7);
     private static final Color AVAILABLE_BORDER = new Color(0xBB, 0xF7, 0xD0);
 
@@ -46,7 +45,7 @@ public class KustomisasiMenuDialog extends JDialog {
     private JLabel lblDynamicSubtotal;
 
     public KustomisasiMenuDialog(Window owner, MenuItem menuItem, int maxStock, Consumer<CartItem> onConfirm) {
-        super(owner, "Kustomisasi Menu", ModalityType.APPLICATION_MODAL);
+        super(owner, "Kustomisasi Menu", ThemeConfig.SURFACE);
         this.menuItem = menuItem;
         this.maxStock = Math.max(1, maxStock);
         this.onConfirm = onConfirm;
@@ -59,19 +58,17 @@ public class KustomisasiMenuDialog extends JDialog {
             this.selectedSuhu = "-";
         }
 
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setResizable(false);
-        getContentPane().setBackground(ThemeConfig.SURFACE);
-        setLayout(new MigLayout("wrap 1, insets 22, gapy 14, fillx", "[470!, grow, fill]"));
+        configureDialogLayout(new MigLayout("wrap 1, insets 22, gapy 14, fillx", "[470!, grow, fill]"));
+        buildDialogUI(owner);
+    }
 
+    @Override
+    protected void initDialogContent() {
         initHeader();
         initOptions();
         initNotesAndQty();
         initFooter();
         refreshDynamicPrice();
-
-        pack();
-        setLocationRelativeTo(owner);
     }
 
     private void initHeader() {
@@ -112,7 +109,6 @@ public class KustomisasiMenuDialog extends JDialog {
 
     private void initOptions() {
         if (menuItem.isMinuman() && menuItem.hasLargeOption()) {
-            // 1. Ukuran (menggunakan harga_regular dan harga_large eksak per menu)
             add(createSectionLabel("Ukuran Gelas"));
             JPanel ukuranRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
             ukuranRow.setOpaque(false);
@@ -140,7 +136,6 @@ public class KustomisasiMenuDialog extends JDialog {
             reg.setSelectedState(true);
             add(ukuranRow);
 
-            // 2. Suhu (untuk Freezy, default Ice dan Hot dinonaktifkan)
             add(createSectionLabel(menuItem.isFreezy() ? "Suhu Penyajian (Freezy khusus Ice)" : "Suhu Penyajian"));
             JPanel suhuRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
             suhuRow.setOpaque(false);
@@ -156,7 +151,6 @@ public class KustomisasiMenuDialog extends JDialog {
             ice.setSelectedState(true);
             add(suhuRow);
         } else {
-            // Menu Makanan / Food: ukuran terkunci Standard, tanpa pilihan suhu
             add(createSectionLabel("Ukuran & Penyajian"));
             RoundedPanel foodInfo = new RoundedPanel(10, ThemeConfig.BG_CANVAS, ThemeConfig.BORDER_SOFT, 1f);
             foodInfo.setLayout(new FlowLayout(FlowLayout.LEFT, 12, 8));
@@ -268,13 +262,6 @@ public class KustomisasiMenuDialog extends JDialog {
         if (lblDynamicSubtotal != null) {
             lblDynamicSubtotal.setText(ThemeConfig.formatRupiah(total));
         }
-    }
-
-    private JLabel createSectionLabel(String text) {
-        JLabel label = new JLabel(text);
-        label.setFont(ThemeConfig.FONT_META_BOLD);
-        label.setForeground(ThemeConfig.TEXT_SECONDARY);
-        return label;
     }
 
     public JPanel getHeaderPanel() {

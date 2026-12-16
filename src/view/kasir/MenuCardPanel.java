@@ -28,14 +28,7 @@ import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
 import model.kasir.MenuItem;
 
-/**
- * Komponen kartu menu Kopi Kenangan pada grid katalog Terminal Kasir.
- * Dibangun dengan BorderLayout murni agar seluruh elemen (area visual #F4ECE4,
- * badge stok, badge kategori NON-COFFEE, nama menu multi-baris, harga, dan tombol '+')
- * selalu berada di dalam batas kartu tanpa overflow/clipping pada skala DPI Windows.
- */
 public class MenuCardPanel extends RoundedPanel {
-
     private static final Color AVAILABLE_BG = new Color(0xDC, 0xFC, 0xE7);
 
     private final MenuItem menuItem;
@@ -71,7 +64,6 @@ public class MenuCardPanel extends RoundedPanel {
         boolean inStock = menuItem.isActive() && availableStock > 0;
         BufferedImage menuPhoto = MenuImageLoader.getMenuImage(menuItem.getKodeMenu());
 
-        // 1. Bagian Atas — Area Visual Foto Menu / Fallback Ikon (#F4ECE4, rounded 10px, tinggi 108px)
         artPanel = new RoundedPanel(10, ThemeConfig.PRIMARY_SAND_TINT, null, 0f) {
             @Override
             protected void paintComponent(Graphics g) {
@@ -124,7 +116,6 @@ public class MenuCardPanel extends RoundedPanel {
         }
         add(artPanel, BorderLayout.NORTH);
 
-        // 2. Bagian Tengah — Identitas Menu (Kode + Nama wrapped 2 baris DPI-safe)
         JPanel identityPanel = new JPanel(new BorderLayout(0, 3));
         identityPanel.setOpaque(false);
 
@@ -139,7 +130,6 @@ public class MenuCardPanel extends RoundedPanel {
         identityPanel.add(lblNama, BorderLayout.CENTER);
         add(identityPanel, BorderLayout.CENTER);
 
-        // 3. Bagian Bawah — Harga Regular/Large & Tombol '+'
         JPanel bottomRow = new JPanel(new BorderLayout(8, 0));
         bottomRow.setOpaque(false);
 
@@ -219,9 +209,6 @@ public class MenuCardPanel extends RoundedPanel {
         return lblStock != null ? lblStock.getText() : "";
     }
 
-    /**
-     * Komponen judul menu 2 baris berbasis FontMetrics agar teks panjang tidak mendorong lebar kartu.
-     */
     private static final class WrappedTitleLabel extends JComponent {
         private final String text;
         private final Color color;
@@ -274,7 +261,6 @@ public class MenuCardPanel extends RoundedPanel {
                     lines.add(current.toString());
                     current = new StringBuilder();
                     if (lines.size() == 1) {
-                        // Sisa kata masuk ke baris kedua (dipotong elipsis bila melebihi lebar)
                         String rest = String.join(" ", java.util.Arrays.copyOfRange(words, idx, words.length));
                         lines.add(ellipsize(rest, fm, maxWidth));
                         return lines;
@@ -300,9 +286,6 @@ public class MenuCardPanel extends RoundedPanel {
         }
     }
 
-    /**
-     * Tombol '+' 34x34px rounded 8px (#7A3E26) dengan ikon '+' tepat di tengah menggunakan FontMetrics.
-     */
     private static final class PlusButton extends JButton {
         private boolean hovered = false;
 

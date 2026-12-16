@@ -5,6 +5,7 @@ import com.formdev.flatlaf.ui.FlatLineBorder;
 import common.component.DatePickerField;
 import common.config.AppConfig;
 import common.layout.ResponsiveBreakpoints;
+import common.layout.ResponsiveBreakpoints.BreakpointCategory;
 import common.theme.RoundedPanel;
 import common.theme.ThemeConfig;
 import controller.kasir.TransaksiController;
@@ -41,14 +42,7 @@ import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 import view.kasir.tablemodel.TransaksiTableModel;
 
-/**
- * Panel Riwayat Transaksi Kasir (Sidebar: Transaksi).
- * Mendukung pencarian live Nota/Customer dengan debounce 320ms, DatePickerField
- * (referensi modul Manager), JTable 8 kolom, animasi loading + "● Ready",
- * serta tata letak responsif 6 threshold {@link ResponsiveBreakpoints}.
- */
-public class RiwayatTransaksiPanel extends JPanel {
-
+public class RiwayatTransaksiPanel extends BaseKasirPanel {
     private static final String[] SPINNER_FRAMES = {"◐", "◓", "◑", "◒"};
     private static final String[] DOT_FRAMES = {".", "..", "..."};
     private static final int LIVE_DEBOUNCE_MS = 320;
@@ -102,10 +96,10 @@ public class RiwayatTransaksiPanel extends JPanel {
     private int animTick = 0;
 
     public RiwayatTransaksiPanel(TransaksiController controller) {
+        super();
         this.controller = controller;
         this.tableModel = new TransaksiTableModel();
 
-        setBackground(ThemeConfig.BG_CANVAS);
         setLayout(new MigLayout("wrap 1, insets 20 24 20 24, gapy 16, hidemode 3, fill", "[0:0, grow, fill]", "[]12[grow, fill]"));
 
         initTimers();
@@ -168,7 +162,6 @@ public class RiwayatTransaksiPanel extends JPanel {
         mainCard = new RoundedPanel(14, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         mainCard.setLayout(new MigLayout("wrap 1, insets 18, gapy 14, fill", "[0:0, grow, fill]", "[]10[grow, fill]10[]"));
 
-        // Komponen Baris Filter
         filterBar = new JPanel();
         filterBar.setOpaque(false);
 
@@ -242,7 +235,6 @@ public class RiwayatTransaksiPanel extends JPanel {
 
         mainCard.add(filterBar, "growx");
 
-        // Tabel Transaksi (8 Kolom)
         tblTransaksi = new JTable(tableModel);
         tblTransaksi.setFont(ThemeConfig.FONT_BODY);
         tblTransaksi.setRowHeight(42);
@@ -286,7 +278,6 @@ public class RiwayatTransaksiPanel extends JPanel {
         tableScroll.getViewport().setBackground(ThemeConfig.SURFACE);
         mainCard.add(tableScroll, "grow");
 
-        // Footer Status Loading/Ready + Pagination
         footerPanel = new JPanel();
         footerPanel.setOpaque(false);
 
@@ -396,7 +387,6 @@ public class RiwayatTransaksiPanel extends JPanel {
             tblTransaksi.getColumnModel().getColumn(i).setCellRenderer(standardRenderer);
         }
 
-        // Status column renderer (kolom 5)
         tblTransaksi.getColumnModel().getColumn(5).setCellRenderer(new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(
@@ -419,7 +409,6 @@ public class RiwayatTransaksiPanel extends JPanel {
             }
         });
 
-        // Action Struk button renderer (kolom 7)
         TableColumn actionCol = tblTransaksi.getColumnModel().getColumn(7);
         actionCol.setMinWidth(90);
         actionCol.setMaxWidth(108);
@@ -453,20 +442,17 @@ public class RiwayatTransaksiPanel extends JPanel {
         tblTransaksi.getColumnModel().getColumn(6).setMinWidth(95);
     }
 
-    public void applyResponsiveBreakpoint(int innerWidth) {
-        rebuildLayout(innerWidth);
+    @Override
+    public void refreshView() {
+        reloadData();
     }
 
-    /**
-     * Menyusun ulang baris filter, mode tabel, dan footer sesuai 6 threshold {@link ResponsiveBreakpoints}.
-     */
+    @Override
     public void rebuildLayout(int innerWidth) {
-        boolean isSmall = innerWidth <= ResponsiveBreakpoints.INTERMEDIATE_VIEW_MAX;
-        boolean isCompact = innerWidth <= ResponsiveBreakpoints.COMPACT_VIEW_MAX;
-        boolean isSplitOrCompact = innerWidth <= ResponsiveBreakpoints.SPLIT_VIEW_MAX;
+        BreakpointCategory cat = updateActiveBreakpoint(innerWidth);
+        boolean isSplitOrCompact = isSplitOrCompact(cat);
 
-        lblTitle.setFont(isSmall ? ThemeConfig.FONT_TITLE_COMPACT : ThemeConfig.FONT_TITLE);
-        lblSubtitle.setVisible(!isCompact);
+        applyResponsiveHeaderTypography(lblTitle, lblSubtitle, cat);
         setLayout(new MigLayout(
                 "wrap 1, " + (isSplitOrCompact ? "insets 12, gapy 10" : "insets 18 22 18 22, gapy 14") + ", hidemode 3, fill",
                 "[0:0, grow, fill]",
@@ -584,9 +570,6 @@ public class RiwayatTransaksiPanel extends JPanel {
                 });
     }
 
-    /**
-     * Memuat ulang riwayat transaksi secara senyap mempertahankan filter aktif (dipicu event WebSocket).
-     */
     public void reloadDataSilent() {
         controller.loadTransaksi(
                 () -> {
@@ -773,8 +756,6 @@ public class RiwayatTransaksiPanel extends JPanel {
         tableModel.setRows(controller.getCurrentPageItems());
         lblPageInfo.setText(controller.getPageInfoText());
     }
-
-    // ==================== GETTERS UNTUK VERIFIKASI OTOMATIS ====================
 
     public boolean isLoadingState() {
         return isLoading;

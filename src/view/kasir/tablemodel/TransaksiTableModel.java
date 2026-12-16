@@ -6,11 +6,7 @@ import java.util.List;
 import javax.swing.table.AbstractTableModel;
 import model.kasir.Transaksi;
 
-/**
- * AbstractTableModel untuk menampilkan daftar riwayat transaksi (8 kolom) di JTable.
- */
 public class TransaksiTableModel extends AbstractTableModel {
-
     private static final String[] COLUMNS = {
             "Nomor Nota", "Waktu (WIB)", "Customer", "Kasir", "Metode", "Status", "Total", "Aksi"
     };
@@ -20,7 +16,7 @@ public class TransaksiTableModel extends AbstractTableModel {
     public void setRows(List<Transaksi> data) {
         rows.clear();
         if (data != null) {
-            rows.addAll(data);
+            rows.addAll(new ArrayList<>(data));
         }
         fireTableDataChanged();
     }

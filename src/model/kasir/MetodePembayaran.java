@@ -1,21 +1,23 @@
 package model.kasir;
 
-/**
- * Model tabel metode_pembayaran sesuai studi kasus ComPOS Kopi Kenangan.
- */
-public class MetodePembayaran {
-
+public class MetodePembayaran extends BaseKasirEntity {
     private int id;
     private String namaMetode;
     private String keterangan;
 
     public MetodePembayaran() {
+        super();
+    }
+
+    public MetodePembayaran(int id, String namaMetode) {
+        this(id, namaMetode, "");
     }
 
     public MetodePembayaran(int id, String namaMetode, String keterangan) {
-        this.id = id;
-        this.namaMetode = namaMetode;
-        this.keterangan = keterangan;
+        super();
+        setId(id);
+        setNamaMetode(namaMetode);
+        setKeterangan(keterangan);
     }
 
     public int getId() {
@@ -23,7 +25,7 @@ public class MetodePembayaran {
     }
 
     public void setId(int id) {
-        this.id = id;
+        this.id = Math.max(0, id);
     }
 
     public String getNamaMetode() {
@@ -31,7 +33,7 @@ public class MetodePembayaran {
     }
 
     public void setNamaMetode(String namaMetode) {
-        this.namaMetode = namaMetode;
+        this.namaMetode = namaMetode != null ? namaMetode.trim() : "";
     }
 
     public String getKeterangan() {
@@ -39,6 +41,21 @@ public class MetodePembayaran {
     }
 
     public void setKeterangan(String keterangan) {
-        this.keterangan = keterangan;
+        this.keterangan = keterangan != null ? keterangan.trim() : "";
+    }
+
+    @Override
+    public String getEntityIdentifier() {
+        return String.valueOf(id);
+    }
+
+    @Override
+    public String getRingkasanInfo() {
+        return (namaMetode != null ? namaMetode : "-") + " (" + (keterangan != null ? keterangan : "") + ")";
+    }
+
+    @Override
+    public boolean isValid() {
+        return id >= 0 && namaMetode != null && !namaMetode.isBlank();
     }
 }

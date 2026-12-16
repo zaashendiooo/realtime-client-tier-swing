@@ -1,10 +1,6 @@
 package model.kasir;
 
-/**
- * Model rincian item pada sebuah transaksi (tabel {@code transaction_details}).
- */
-public class DetailTransaksi {
-
+public class DetailTransaksi extends BaseKasirEntity {
     private String kodeMenu;
     private String namaMenu;
     private String ukuran;
@@ -15,6 +11,12 @@ public class DetailTransaksi {
     private long subtotal;
 
     public DetailTransaksi() {
+        super();
+    }
+
+    public DetailTransaksi(String kodeMenu, String namaMenu, long hargaSatuan, int qty) {
+        this(kodeMenu, namaMenu, "Standard", "-", "", hargaSatuan, Math.max(1, qty),
+                Math.max(0L, hargaSatuan) * Math.max(1, qty));
     }
 
     public DetailTransaksi(
@@ -26,14 +28,15 @@ public class DetailTransaksi {
             long hargaSatuan,
             int qty,
             long subtotal) {
-        this.kodeMenu = kodeMenu;
-        this.namaMenu = namaMenu;
-        this.ukuran = ukuran != null ? ukuran : "Standard";
-        this.suhu = suhu != null ? suhu : "-";
-        this.catatan = catatan != null ? catatan : "";
-        this.hargaSatuan = hargaSatuan;
-        this.qty = qty;
-        this.subtotal = subtotal;
+        super();
+        setKodeMenu(kodeMenu);
+        setNamaMenu(namaMenu);
+        setUkuran(ukuran);
+        setSuhu(suhu);
+        setCatatan(catatan);
+        setHargaSatuan(hargaSatuan);
+        setQty(qty);
+        setSubtotal(subtotal);
     }
 
     public String getKodeMenu() {
@@ -41,7 +44,7 @@ public class DetailTransaksi {
     }
 
     public void setKodeMenu(String kodeMenu) {
-        this.kodeMenu = kodeMenu;
+        this.kodeMenu = kodeMenu != null ? kodeMenu.trim() : "";
     }
 
     public String getNamaMenu() {
@@ -49,7 +52,7 @@ public class DetailTransaksi {
     }
 
     public void setNamaMenu(String namaMenu) {
-        this.namaMenu = namaMenu;
+        this.namaMenu = namaMenu != null ? namaMenu.trim() : "";
     }
 
     public String getUkuran() {
@@ -57,7 +60,7 @@ public class DetailTransaksi {
     }
 
     public void setUkuran(String ukuran) {
-        this.ukuran = ukuran;
+        this.ukuran = (ukuran != null && !ukuran.trim().isEmpty()) ? ukuran.trim() : "Standard";
     }
 
     public String getSuhu() {
@@ -65,7 +68,7 @@ public class DetailTransaksi {
     }
 
     public void setSuhu(String suhu) {
-        this.suhu = suhu;
+        this.suhu = (suhu != null && !suhu.trim().isEmpty()) ? suhu.trim() : "-";
     }
 
     public String getRingkasanVarian() {
@@ -80,7 +83,7 @@ public class DetailTransaksi {
     }
 
     public void setCatatan(String catatan) {
-        this.catatan = catatan;
+        this.catatan = catatan != null ? catatan.trim() : "";
     }
 
     public long getHargaSatuan() {
@@ -88,7 +91,7 @@ public class DetailTransaksi {
     }
 
     public void setHargaSatuan(long hargaSatuan) {
-        this.hargaSatuan = hargaSatuan;
+        this.hargaSatuan = Math.max(0L, hargaSatuan);
     }
 
     public int getQty() {
@@ -96,7 +99,7 @@ public class DetailTransaksi {
     }
 
     public void setQty(int qty) {
-        this.qty = qty;
+        this.qty = Math.max(1, qty);
     }
 
     public long getSubtotal() {
@@ -104,6 +107,21 @@ public class DetailTransaksi {
     }
 
     public void setSubtotal(long subtotal) {
-        this.subtotal = subtotal;
+        this.subtotal = Math.max(0L, subtotal);
+    }
+
+    @Override
+    public String getEntityIdentifier() {
+        return (kodeMenu != null ? kodeMenu : "") + "|" + getRingkasanVarian();
+    }
+
+    @Override
+    public String getRingkasanInfo() {
+        return (namaMenu != null ? namaMenu : "-") + " (" + getRingkasanVarian() + ") x" + qty;
+    }
+
+    @Override
+    public boolean isValid() {
+        return namaMenu != null && !namaMenu.isBlank() && qty >= 1 && hargaSatuan >= 0L && subtotal >= 0L;
     }
 }

@@ -1,10 +1,6 @@
 package model.kasir;
 
-/**
- * Model produk/menu Kopi Kenangan sesuai tabel {@code menus} dan {@code kategori} pada Excel studi kasus.
- */
-public class MenuItem {
-
+public class MenuItem extends BaseKasirEntity {
     private String id;
     private String kodeMenu;
     private int idKategori;
@@ -18,7 +14,21 @@ public class MenuItem {
     private String deskripsi;
 
     public MenuItem() {
+        super();
         this.active = true;
+    }
+
+    public MenuItem(
+            String id,
+            String kodeMenu,
+            int idKategori,
+            String kategori,
+            boolean minuman,
+            String namaMenu,
+            long hargaRegular,
+            long hargaLarge,
+            int stok) {
+        this(id, kodeMenu, idKategori, kategori, minuman, namaMenu, hargaRegular, hargaLarge, stok, true, "");
     }
 
     public MenuItem(
@@ -33,17 +43,18 @@ public class MenuItem {
             int stok,
             boolean active,
             String deskripsi) {
-        this.id = id;
-        this.kodeMenu = kodeMenu;
-        this.idKategori = idKategori;
-        this.kategori = kategori;
-        this.minuman = minuman;
-        this.namaMenu = namaMenu;
-        this.hargaRegular = hargaRegular;
-        this.hargaLarge = hargaLarge;
-        this.stok = stok;
-        this.active = active;
-        this.deskripsi = deskripsi;
+        super();
+        setId(id);
+        setKodeMenu(kodeMenu);
+        setIdKategori(idKategori);
+        setKategori(kategori);
+        setMinuman(minuman);
+        setNamaMenu(namaMenu);
+        setHargaRegular(hargaRegular);
+        setHargaLarge(hargaLarge);
+        setStok(stok);
+        setActive(active);
+        setDeskripsi(deskripsi);
     }
 
     public String getId() {
@@ -51,7 +62,7 @@ public class MenuItem {
     }
 
     public void setId(String id) {
-        this.id = id;
+        this.id = id != null ? id.trim() : null;
     }
 
     public String getKodeMenu() {
@@ -59,7 +70,7 @@ public class MenuItem {
     }
 
     public void setKodeMenu(String kodeMenu) {
-        this.kodeMenu = kodeMenu;
+        this.kodeMenu = kodeMenu != null ? kodeMenu.trim() : "";
     }
 
     public int getIdKategori() {
@@ -67,7 +78,7 @@ public class MenuItem {
     }
 
     public void setIdKategori(int idKategori) {
-        this.idKategori = idKategori;
+        this.idKategori = Math.max(1, idKategori);
     }
 
     public String getKategori() {
@@ -75,7 +86,7 @@ public class MenuItem {
     }
 
     public void setKategori(String kategori) {
-        this.kategori = kategori;
+        this.kategori = (kategori != null && !kategori.trim().isEmpty()) ? kategori.trim() : "Coffee";
     }
 
     public boolean isMinuman() {
@@ -91,7 +102,7 @@ public class MenuItem {
     }
 
     public void setNamaMenu(String namaMenu) {
-        this.namaMenu = namaMenu;
+        this.namaMenu = namaMenu != null ? namaMenu.trim() : "";
     }
 
     public long getHargaRegular() {
@@ -99,7 +110,7 @@ public class MenuItem {
     }
 
     public void setHargaRegular(long hargaRegular) {
-        this.hargaRegular = hargaRegular;
+        this.hargaRegular = Math.max(0L, hargaRegular);
     }
 
     public long getHargaLarge() {
@@ -107,12 +118,9 @@ public class MenuItem {
     }
 
     public void setHargaLarge(long hargaLarge) {
-        this.hargaLarge = hargaLarge;
+        this.hargaLarge = Math.max(0L, hargaLarge);
     }
 
-    /**
-     * Alias harga dasar (Regular) untuk kompatibilitas tampilan kartu menu.
-     */
     public long getHargaDasar() {
         return hargaRegular;
     }
@@ -126,7 +134,7 @@ public class MenuItem {
     }
 
     public void setStok(int stok) {
-        this.stok = stok;
+        this.stok = Math.max(0, stok);
     }
 
     public boolean isActive() {
@@ -142,10 +150,30 @@ public class MenuItem {
     }
 
     public void setDeskripsi(String deskripsi) {
-        this.deskripsi = deskripsi;
+        this.deskripsi = deskripsi != null ? deskripsi.trim() : "";
     }
 
     public boolean isFreezy() {
         return "Freezy".equalsIgnoreCase(kategori) || idKategori == 3;
+    }
+
+    @Override
+    public String getEntityIdentifier() {
+        if (kodeMenu != null && !kodeMenu.isEmpty()) {
+            return kodeMenu;
+        }
+        return id != null ? id : "";
+    }
+
+    @Override
+    public String getRingkasanInfo() {
+        String safeKode = kodeMenu != null ? kodeMenu : "-";
+        String safeNama = namaMenu != null ? namaMenu : "-";
+        return safeKode + " - " + safeNama + " (Rp " + hargaRegular + ")";
+    }
+
+    @Override
+    public boolean isValid() {
+        return namaMenu != null && !namaMenu.isBlank() && hargaRegular >= 0L && stok >= 0;
     }
 }

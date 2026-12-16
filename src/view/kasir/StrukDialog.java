@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import javax.swing.JButton;
-import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -27,32 +26,27 @@ import model.kasir.DetailTransaksi;
 import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
-/**
- * Dialog modal preview, cetak, dan simpan struk belanja ComPOS — Kopi Kenangan.
- */
-public class StrukDialog extends JDialog {
-
-    public static final int RECEIPT_CHAR_WIDTH = 42;
+public class StrukDialog extends BaseKasirDialog {
+    private static final int RECEIPT_CHAR_WIDTH = 42;
 
     private final Transaksi transaksi;
     private RoundedPanel paperCard;
     private JTextArea txtReceipt;
 
     public StrukDialog(Window owner, Transaksi transaksi) {
-        super(owner, "Struk Pembelian • " + transaksi.getNoNota(), ModalityType.APPLICATION_MODAL);
+        super(owner, "Struk Pembelian • " + transaksi.getNoNota(), ThemeConfig.BG_CANVAS);
         this.transaksi = transaksi;
 
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setResizable(false);
-        getContentPane().setBackground(ThemeConfig.BG_CANVAS);
-        setLayout(new MigLayout("wrap 1, insets 20, gapy 14, fill", "[grow, fill]"));
-
-        initComponents();
-        pack();
-        setLocationRelativeTo(owner);
+        configureDialogLayout(new MigLayout("wrap 1, insets 20, gapy 14, fill", "[grow, fill]"));
+        buildDialogUI(owner);
     }
 
-    private void initComponents() {
+    public static int getReceiptCharWidth() {
+        return RECEIPT_CHAR_WIDTH;
+    }
+
+    @Override
+    protected void initDialogContent() {
         JPanel header = new JPanel(new BorderLayout(12, 0));
         header.setOpaque(false);
 

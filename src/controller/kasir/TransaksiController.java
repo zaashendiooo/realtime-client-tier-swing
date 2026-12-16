@@ -1,5 +1,6 @@
 package controller.kasir;
 
+import api.kasir.IKasirTransaksiApi;
 import api.kasir.TransaksiApiClient;
 import common.config.AppConfig;
 import java.text.DecimalFormat;
@@ -8,19 +9,16 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 import worker.kasir.LoadTransaksiWorker;
 
-/**
- * Controller Riwayat Transaksi: memuat riwayat terpaginasi via SwingWorker (mendukung 500.000+ baris),
- * memfilter berdasarkan nomor nota, metode pembayaran, dan rentang tanggal (dd/MM/yyyy).
- */
 public class TransaksiController {
-
-    public static final int PAGE_SIZE = 15;
+    private static final int DEFAULT_PAGE_SIZE = 15;
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DecimalFormatSymbols ID_SYMBOLS;
 
@@ -30,7 +28,7 @@ public class TransaksiController {
         ID_SYMBOLS.setDecimalSeparator(',');
     }
 
-    private final TransaksiApiClient transaksiApiClient;
+    private final IKasirTransaksiApi transaksiApiClient;
     private final List<Transaksi> currentPageItems = new ArrayList<>();
 
     private String filterNoNota = "";
@@ -45,7 +43,11 @@ public class TransaksiController {
     private long requestSequence = 0L;
 
     public TransaksiController() {
-        this.transaksiApiClient = new TransaksiApiClient();
+        this(new TransaksiApiClient());
+    }
+
+    public TransaksiController(IKasirTransaksiApi transaksiApiClient) {
+        this.transaksiApiClient = Objects.requireNonNull(transaksiApiClient, "transaksiApiClient tidak boleh null");
         if (AppConfig.USE_MOCK_DATA) {
             try {
                 loadTransaksiSync();
@@ -53,6 +55,14 @@ public class TransaksiController {
                 ex.printStackTrace();
             }
         }
+    }
+
+    public int getPageSize() {
+        return DEFAULT_PAGE_SIZE;
+    }
+
+    public void loadTransaksi(Runnable onLoaded) {
+        loadTransaksi(onLoaded, null);
     }
 
     public void loadTransaksi(Runnable onLoaded, Consumer<String> onError) {
@@ -64,7 +74,7 @@ public class TransaksiController {
         LoadTransaksiWorker worker = new LoadTransaksiWorker(
                 transaksiApiClient,
                 currentPage,
-                PAGE_SIZE,
+                DEFAULT_PAGE_SIZE,
                 filterNoNota,
                 filterMetode,
                 filterDariTanggal,
@@ -93,7 +103,7 @@ public class TransaksiController {
     public void loadTransaksiSync() throws Exception {
         TransaksiPageResponse pageResponse = transaksiApiClient.fetchTransaksiPage(
                 currentPage,
-                PAGE_SIZE,
+                DEFAULT_PAGE_SIZE,
                 filterNoNota,
                 filterMetode,
                 filterDariTanggal,
@@ -117,9 +127,6 @@ public class TransaksiController {
         this.currentPage = Math.max(1, Math.min(pageResponse.getCurrentPage(), this.totalPages));
     }
 
-    /**
-     * Menerapkan filter riwayat transaksi. Format tanggal wajib dd/MM/yyyy bila diisi.
-     */
     public void applyFilter(
             String noNotaQuery,
             String metode,
@@ -130,9 +137,6 @@ public class TransaksiController {
         applyFilter(noNotaQuery, metode, dari, sampai);
     }
 
-    /**
-     * Menerapkan filter riwayat transaksi (pencarian nota/customer, metode, dan objek tanggal).
-     */
     public void applyFilter(
             String keywordQuery,
             String metode,
@@ -189,7 +193,7 @@ public class TransaksiController {
     }
 
     public List<Transaksi> getCurrentPageItems() {
-        return new ArrayList<>(currentPageItems);
+        return Collections.unmodifiableList(new ArrayList<>(currentPageItems));
     }
 
     public long getTotalFilteredCount() {

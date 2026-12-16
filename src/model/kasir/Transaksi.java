@@ -3,13 +3,10 @@ package model.kasir;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-/**
- * Model header transaksi penjualan (tabel {@code transactions}) beserta rincian item dan pembayaran.
- */
-public class Transaksi {
-
+public class Transaksi extends BaseKasirEntity {
     private static final DateTimeFormatter WAKTU_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     private String noNota;
@@ -17,16 +14,17 @@ public class Transaksi {
     private String namaKasir;
     private String usernameKasir;
     private String namaPelanggan = "Pelanggan Umum";
-    private String metodePembayaran; // "Tunai" | "QRIS"
+    private String metodePembayaran;
     private long subtotal;
     private long pajakPb1;
     private long totalBayar;
     private long uangDiterima;
     private long kembalian;
-    private String status; // "Diproses" | "Siap Diambil" | "Selesai"
+    private String status;
     private List<DetailTransaksi> detailItems = new ArrayList<>();
 
     public Transaksi() {
+        super();
     }
 
     public Transaksi(
@@ -41,19 +39,36 @@ public class Transaksi {
             long kembalian,
             String status,
             List<DetailTransaksi> detailItems) {
-        this.noNota = noNota;
-        this.waktu = waktu;
-        this.namaKasir = namaKasir;
-        this.metodePembayaran = metodePembayaran;
-        this.subtotal = subtotal;
-        this.pajakPb1 = pajakPb1;
-        this.totalBayar = totalBayar;
-        this.uangDiterima = uangDiterima;
-        this.kembalian = kembalian;
-        this.status = status;
-        if (detailItems != null) {
-            this.detailItems = new ArrayList<>(detailItems);
-        }
+        this(noNota, waktu, namaKasir, "Pelanggan Umum", metodePembayaran, subtotal, pajakPb1, totalBayar, uangDiterima,
+                kembalian, status, detailItems);
+    }
+
+    public Transaksi(
+            String noNota,
+            LocalDateTime waktu,
+            String namaKasir,
+            String namaPelanggan,
+            String metodePembayaran,
+            long subtotal,
+            long pajakPb1,
+            long totalBayar,
+            long uangDiterima,
+            long kembalian,
+            String status,
+            List<DetailTransaksi> detailItems) {
+        super();
+        setNoNota(noNota);
+        setWaktu(waktu);
+        setNamaKasir(namaKasir);
+        setNamaPelanggan(namaPelanggan);
+        setMetodePembayaran(metodePembayaran);
+        setSubtotal(subtotal);
+        setPajakPb1(pajakPb1);
+        setTotalBayar(totalBayar);
+        setUangDiterima(uangDiterima);
+        setKembalian(kembalian);
+        setStatus(status);
+        setDetailItems(detailItems);
     }
 
     public String getNoNota() {
@@ -61,7 +76,7 @@ public class Transaksi {
     }
 
     public void setNoNota(String noNota) {
-        this.noNota = noNota;
+        this.noNota = noNota != null ? noNota.trim() : "";
     }
 
     public LocalDateTime getWaktu() {
@@ -81,7 +96,7 @@ public class Transaksi {
     }
 
     public void setNamaKasir(String namaKasir) {
-        this.namaKasir = namaKasir;
+        this.namaKasir = namaKasir != null ? namaKasir.trim() : "";
     }
 
     public String getUsernameKasir() {
@@ -89,7 +104,7 @@ public class Transaksi {
     }
 
     public void setUsernameKasir(String usernameKasir) {
-        this.usernameKasir = usernameKasir;
+        this.usernameKasir = usernameKasir != null ? usernameKasir.trim() : "";
     }
 
     public String getNamaPelanggan() {
@@ -109,7 +124,9 @@ public class Transaksi {
     }
 
     public void setMetodePembayaran(String metodePembayaran) {
-        this.metodePembayaran = metodePembayaran;
+        this.metodePembayaran = (metodePembayaran != null && !metodePembayaran.trim().isEmpty())
+                ? metodePembayaran.trim()
+                : "Tunai";
     }
 
     public long getSubtotal() {
@@ -117,7 +134,7 @@ public class Transaksi {
     }
 
     public void setSubtotal(long subtotal) {
-        this.subtotal = subtotal;
+        this.subtotal = Math.max(0L, subtotal);
     }
 
     public long getPajakPb1() {
@@ -125,7 +142,7 @@ public class Transaksi {
     }
 
     public void setPajakPb1(long pajakPb1) {
-        this.pajakPb1 = pajakPb1;
+        this.pajakPb1 = Math.max(0L, pajakPb1);
     }
 
     public long getTotalBayar() {
@@ -133,7 +150,7 @@ public class Transaksi {
     }
 
     public void setTotalBayar(long totalBayar) {
-        this.totalBayar = totalBayar;
+        this.totalBayar = Math.max(0L, totalBayar);
     }
 
     public long getUangDiterima() {
@@ -141,7 +158,7 @@ public class Transaksi {
     }
 
     public void setUangDiterima(long uangDiterima) {
-        this.uangDiterima = uangDiterima;
+        this.uangDiterima = Math.max(0L, uangDiterima);
     }
 
     public long getKembalian() {
@@ -149,7 +166,7 @@ public class Transaksi {
     }
 
     public void setKembalian(long kembalian) {
-        this.kembalian = kembalian;
+        this.kembalian = Math.max(0L, kembalian);
     }
 
     public String getStatus() {
@@ -157,14 +174,33 @@ public class Transaksi {
     }
 
     public void setStatus(String status) {
-        this.status = status;
+        this.status = (status != null && !status.trim().isEmpty()) ? status.trim() : "Menunggu";
     }
 
     public List<DetailTransaksi> getDetailItems() {
-        return detailItems;
+        return detailItems != null ? Collections.unmodifiableList(detailItems) : Collections.emptyList();
     }
 
     public void setDetailItems(List<DetailTransaksi> detailItems) {
-        this.detailItems = detailItems != null ? detailItems : new ArrayList<>();
+        this.detailItems = detailItems != null ? new ArrayList<>(detailItems) : new ArrayList<>();
+    }
+
+    @Override
+    public String getEntityIdentifier() {
+        return noNota != null ? noNota : "";
+    }
+
+    @Override
+    public String getRingkasanInfo() {
+        String safeNota = (noNota != null && !noNota.isBlank()) ? noNota : "-";
+        String safeMetode = (metodePembayaran != null && !metodePembayaran.isBlank()) ? metodePembayaran : "-";
+        return safeNota + " [" + getNamaPelanggan() + "] - " + safeMetode + " (Rp " + totalBayar + ")";
+    }
+
+    @Override
+    public boolean isValid() {
+        return noNota != null && !noNota.isBlank()
+                && totalBayar >= 0L
+                && detailItems != null && !detailItems.isEmpty();
     }
 }

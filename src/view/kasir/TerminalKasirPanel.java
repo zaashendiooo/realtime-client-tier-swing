@@ -42,15 +42,7 @@ import model.kasir.MenuItem;
 import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
-/**
- * Layar utama Terminal Kasir dengan UI Responsif 6-Threshold ({@link ResponsiveBreakpoints}):
- * - Desktop Large (&gt; 1400): Katalog 4 kolom (kiri) + Keranjang 340px (kanan)
- * - Desktop Standard (1201 - 1400): Katalog 3 kolom (kiri) + Keranjang 315px (kanan)
- * - Desktop Small (993 - 1200): Katalog 2 kolom (kiri) + Keranjang 295px (kanan)
- * - Intermediate / Split / Compact (&lt;= 992): Tata letak vertikal tersusun (Katalog di atas, Keranjang penuh di bawah)
- */
-public class TerminalKasirPanel extends JPanel {
-
+public class TerminalKasirPanel extends BaseKasirPanel {
     private static final String[] CATEGORIES = {"Semua", "Coffee", "Non-Coffee", "Freezy", "Food"};
 
     private final KasirController controller;
@@ -82,10 +74,10 @@ public class TerminalKasirPanel extends JPanel {
     private BiConsumer<Boolean, String> serverStatusListener;
 
     public TerminalKasirPanel(KasirController controller, Consumer<Transaksi> onTransactionCompleted) {
+        super();
         this.controller = controller;
         this.onTransactionCompleted = onTransactionCompleted;
 
-        setBackground(ThemeConfig.BG_CANVAS);
         setLayout(new BorderLayout());
 
         initLeftCatalogZone();
@@ -106,7 +98,6 @@ public class TerminalKasirPanel extends JPanel {
         topControlsPanel = new JPanel(new MigLayout("wrap 1, insets 0, gapy 8, hidemode 3, fillx", "[0:0, grow, fill]"));
         topControlsPanel.setOpaque(false);
 
-        // 1. Header Judul & Subjudul
         JPanel headerPanel = new JPanel(new MigLayout("wrap 1, insets 0, gap 2, hidemode 3, fillx", "[0:0, grow, fill]"));
         headerPanel.setOpaque(false);
 
@@ -122,7 +113,6 @@ public class TerminalKasirPanel extends JPanel {
         headerPanel.add(lblSubtitle, "growx");
         topControlsPanel.add(headerPanel, "growx");
 
-        // 2. Search Bar (tinggi 42px, rounded 10px, badge F2)
         searchContainer = new RoundedPanel(10, ThemeConfig.SURFACE, ThemeConfig.BORDER_SOFT, 1.0f);
         searchContainer.setLayout(new BorderLayout(10, 0));
         searchContainer.setPreferredSize(new Dimension(0, 42));
@@ -181,7 +171,6 @@ public class TerminalKasirPanel extends JPanel {
         searchContainer.add(f2Wrap, BorderLayout.EAST);
         topControlsPanel.add(searchContainer, "growx, height 42!");
 
-        // 3. Category Filter Pills
         pillsPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 4));
         pillsPanel.setOpaque(false);
 
@@ -202,7 +191,6 @@ public class TerminalKasirPanel extends JPanel {
         updateCategoryPillStyles();
         topControlsPanel.add(pillsPanel, "growx");
 
-        // 4. Header Katalog ("Katalog menu" kiri, "12 menu" kanan dengan margin aman)
         catalogHeader = new JPanel(new BorderLayout(12, 0));
         catalogHeader.setOpaque(false);
         catalogHeader.setBorder(new EmptyBorder(4, 2, 4, 12));
@@ -221,7 +209,6 @@ public class TerminalKasirPanel extends JPanel {
 
         leftCatalogZone.add(topControlsPanel, BorderLayout.NORTH);
 
-        // 5. Grid Kartu Menu
         cardsGridPanel = new ScrollableGridPanel();
         cardsGridPanel.setBackground(ThemeConfig.BG_CANVAS);
         cardsGridPanel.setBorder(new EmptyBorder(0, 0, 12, 8));
@@ -303,24 +290,20 @@ public class TerminalKasirPanel extends JPanel {
         });
     }
 
-    /**
-     * Backward-compatible alias untuk {@link #rebuildLayout(int)}.
-     */
-    public void applyResponsiveBreakpoint(int innerWidth) {
-        rebuildLayout(innerWidth);
+    @Override
+    public void refreshView() {
+        renderCatalogCards();
+        if (keranjangPanel != null) {
+            keranjangPanel.refreshCart();
+        }
     }
 
-    /**
-     * Menyusun ulang layout Katalog + Keranjang sesuai 6 threshold {@link ResponsiveBreakpoints}.
-     */
+    @Override
     public void rebuildLayout(int innerWidth) {
-        BreakpointCategory nextCat = ResponsiveBreakpoints.getCategory(innerWidth);
+        BreakpointCategory nextCat = updateActiveBreakpoint(innerWidth);
         int targetCardWidth = resolveCardWidth(nextCat);
 
-        lblTitle.setFont(nextCat.ordinal() <= BreakpointCategory.INTERMEDIATE.ordinal()
-                ? ThemeConfig.FONT_TITLE_COMPACT
-                : ThemeConfig.FONT_TITLE);
-        lblSubtitle.setVisible(nextCat != BreakpointCategory.COMPACT);
+        applyResponsiveHeaderTypography(lblTitle, lblSubtitle, nextCat);
 
         boolean categoryChanged = currentCategory != nextCat;
         boolean cardWidthChanged = cardPreferredWidth != targetCardWidth;
@@ -366,8 +349,6 @@ public class TerminalKasirPanel extends JPanel {
                 sideBySideStage.add(keranjangPanel, "growy");
                 add(sideBySideStage, BorderLayout.CENTER);
             } else {
-                // Intermediate (769-992), Split (577-768), Compact (<=576):
-                // Tata letak vertikal tersusun (Katalog di atas, Keranjang penuh 100% di bawah)
                 stackedStage.setLayout(new MigLayout(
                         "wrap 1, fillx, insets 12, gapy 14",
                         "[0:0, grow, fill]"));
@@ -392,11 +373,11 @@ public class TerminalKasirPanel extends JPanel {
     private static int resolveCardWidth(BreakpointCategory cat) {
         switch (cat) {
             case DESKTOP_LARGE:
-                return 184; // 4 kolom di > 1400px
+                return 184;
             case DESKTOP_STANDARD:
-                return 196; // 3 kolom di 1201-1400px
+                return 196;
             case DESKTOP_SMALL:
-                return 194; // 2 kolom di 993-1200px
+                return 194;
             case INTERMEDIATE:
                 return 196;
             case SPLIT:
@@ -452,9 +433,6 @@ public class TerminalKasirPanel extends JPanel {
                 });
     }
 
-    /**
-     * Memuat ulang katalog menu dari server PHP secara senyap (dipicu event WebSocket).
-     */
     public void refreshCatalogSilently() {
         controller.loadMenus(
                 menus -> {
@@ -468,9 +446,6 @@ public class TerminalKasirPanel extends JPanel {
                 err -> System.err.println("Silent menu sync failed: " + err));
     }
 
-    /**
-     * Memperbarui stok/status aktif satu menu secara instan dari payload WebSocket sebelum sync penuh.
-     */
     public void onRealtimeMenuStockUpdated(String menuId, Integer stok, Boolean active) {
         if (controller.applyRealtimeMenuStockUpdate(menuId, stok, active)) {
             renderCatalogCards();
@@ -605,7 +580,6 @@ public class TerminalKasirPanel extends JPanel {
     }
 
     private static final class ScrollableGridPanel extends JPanel implements Scrollable {
-
         private ScrollableGridPanel() {
             super(new WrapLayout(FlowLayout.LEFT, 10, 12));
         }
@@ -637,7 +611,6 @@ public class TerminalKasirPanel extends JPanel {
     }
 
     private static final class ScrollableStackedPanel extends JPanel implements Scrollable {
-
         @Override
         public Dimension getPreferredScrollableViewportSize() {
             return getPreferredSize();

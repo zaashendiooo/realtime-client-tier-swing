@@ -1,62 +1,58 @@
 package worker.kasir;
 
-import api.kasir.MenuApiClient;
-import api.kasir.TransaksiApiClient;
-import common.api.ApiClient;
+import api.kasir.IKasirMenuApi;
+import api.kasir.IKasirTransaksiApi;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
-import javax.swing.SwingWorker;
 import model.kasir.CartItem;
 import model.kasir.Transaksi;
 
-/**
- * SwingWorker untuk memproses checkout transaksi:
- * 1) Mengurangi stok lokal / server,
- * 2) Menyimpan transaksi ke API/repository,
- * 3) Memicu event real-time ke WebSocket server agar Barista & Manager tersinkron.
- */
-public class SaveTransaksiWorker extends SwingWorker<Transaksi, Void> {
-
-    private final TransaksiApiClient transaksiApiClient;
-    private final MenuApiClient menuApiClient;
+public class SaveTransaksiWorker extends BaseKasirWorker<Transaksi> {
+    private final IKasirTransaksiApi transaksiApiClient;
+    private final IKasirMenuApi menuApiClient;
     private final Transaksi transaksi;
     private final List<CartItem> cartSnapshot;
     private final Consumer<Transaksi> onSuccess;
-    private final Consumer<String> onError;
 
     public SaveTransaksiWorker(
-            TransaksiApiClient transaksiApiClient,
-            MenuApiClient menuApiClient,
+            IKasirTransaksiApi transaksiApiClient,
+            IKasirMenuApi menuApiClient,
+            Transaksi transaksi,
+            List<CartItem> cartSnapshot,
+            Consumer<Transaksi> onSuccess) {
+        this(transaksiApiClient, menuApiClient, transaksi, cartSnapshot, onSuccess, null);
+    }
+
+    public SaveTransaksiWorker(
+            IKasirTransaksiApi transaksiApiClient,
+            IKasirMenuApi menuApiClient,
             Transaksi transaksi,
             List<CartItem> cartSnapshot,
             Consumer<Transaksi> onSuccess,
             Consumer<String> onError) {
-        this.transaksiApiClient = transaksiApiClient;
-        this.menuApiClient = menuApiClient;
-        this.transaksi = transaksi;
-        this.cartSnapshot = cartSnapshot;
+        super("Gagal menyimpan transaksi", onError);
+        this.transaksiApiClient = Objects.requireNonNull(transaksiApiClient, "transaksiApiClient tidak boleh null");
+        this.menuApiClient = Objects.requireNonNull(menuApiClient, "menuApiClient tidak boleh null");
+        this.transaksi = Objects.requireNonNull(transaksi, "transaksi tidak boleh null");
+        this.cartSnapshot = cartSnapshot != null
+                ? Collections.unmodifiableList(new ArrayList<>(cartSnapshot))
+                : Collections.emptyList();
         this.onSuccess = onSuccess;
-        this.onError = onError;
     }
 
     @Override
-    protected Transaksi doInBackground() throws Exception {
+    protected Transaksi executeBackgroundTask() throws Exception {
         menuApiClient.deductStock(cartSnapshot);
         return transaksiApiClient.saveTransaksi(transaksi);
     }
 
     @Override
-    protected void done() {
-        try {
-            Transaksi saved = get();
-            if (onSuccess != null) {
-                onSuccess.accept(saved);
-            }
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            if (onError != null) {
-                onError.accept(ApiClient.formatWorkerError("Gagal menyimpan transaksi", ex));
-            }
+    protected void onTaskSuccess(Transaksi saved) {
+        if (onSuccess != null) {
+            onSuccess.accept(saved);
         }
     }
 }

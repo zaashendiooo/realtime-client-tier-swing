@@ -12,12 +12,7 @@ import model.kasir.CartItem;
 import model.kasir.Kategori;
 import model.kasir.MenuItem;
 
-/**
- * Klien REST API untuk katalog menu Kopi Kenangan (/menu) dengan repositori
- * mock thread-safe berisi 4 kategori dan 12 menu eksak sesuai Excel studi kasus.
- */
-public class MenuApiClient {
-
+public class MenuApiClient implements IKasirMenuApi {
     private static final List<Kategori> MOCK_KATEGORI = Arrays.asList(
             new Kategori(1, "Coffee", true),
             new Kategori(2, "Non-Coffee", true),
@@ -27,7 +22,6 @@ public class MenuApiClient {
     private static final List<MenuItem> MOCK_MENUS = new ArrayList<>();
 
     static {
-        // 1..5 Coffee (id_kategori = 1, is_minuman = true)
         MOCK_MENUS.add(new MenuItem("1", "KK-CF-001", 1, "Coffee", true,
                 "Kopi Kenangan Mantan", 18000, 24000, 50, true,
                 "Espresso house blend berpadu susu segar dan gula aren khas Kopi Kenangan."));
@@ -44,7 +38,6 @@ public class MenuApiClient {
                 "Kopi Susu Black Aren", 20000, 26000, 40, true,
                 "Espresso signature dengan ekstrak gula aren hitam dan krimer lembut."));
 
-        // 6..8 Non-Coffee (id_kategori = 2, is_minuman = true)
         MOCK_MENUS.add(new MenuItem("6", "KK-NC-001", 2, "Non-Coffee", true,
                 "Thai Tea", 18000, 22000, 40, true,
                 "Teh Thailand seduh klasik berpadu susu evaporasi manis."));
@@ -55,7 +48,6 @@ public class MenuApiClient {
                 "Dutch Chocolate", 26000, 36000, 25, true,
                 "Cokelat Belanda pekat bertekstur lembut untuk pecinta non-kopi."));
 
-        // 9..10 Freezy (id_kategori = 3, is_minuman = true)
         MOCK_MENUS.add(new MenuItem("9", "KK-FZ-001", 3, "Freezy", true,
                 "Freezy Kopi Kenangan Mantan", 28000, 34000, 20, true,
                 "Versi ice blended segar dari Kopi Kenangan Mantan dengan whipped cream."));
@@ -63,7 +55,6 @@ public class MenuApiClient {
                 "Freezy Mocha Chip", 30000, 36000, 20, true,
                 "Es blender cokelat-kopi renyah dengan taburan choco chip."));
 
-        // 11..12 Food (id_kategori = 4, is_minuman = false, harga_large = 0)
         MOCK_MENUS.add(new MenuItem("11", "KK-FD-001", 4, "Food", false,
                 "Roti Cokelat Klasik", 9000, 0, 30, true,
                 "Roti lembut panggang dengan isian cokelat lumer."));
@@ -72,6 +63,7 @@ public class MenuApiClient {
                 "Roti panggang renyah isi daging wagyu sapi gurih dan saus spesial."));
     }
 
+    @Override
     public List<Kategori> fetchAllKategori() {
         if (!AppConfig.USE_MOCK_DATA) {
             try {
@@ -82,12 +74,12 @@ public class MenuApiClient {
                     return apiResp.getData();
                 }
             } catch (Exception ignored) {
-                // Fallback ke daftar kategori default bila belum terhubung
             }
         }
         return new ArrayList<>(MOCK_KATEGORI);
     }
 
+    @Override
     public List<MenuItem> fetchAllMenu() throws Exception {
         if (!AppConfig.USE_MOCK_DATA) {
             String json = ApiClient.get("/menu");
@@ -122,9 +114,7 @@ public class MenuApiClient {
         }
     }
 
-    /**
-     * Mengurangi stok pada repositori lokal setelah transaksi berhasil diproses.
-     */
+    @Override
     public void deductStock(List<CartItem> items) {
         if (!AppConfig.USE_MOCK_DATA) {
             return;

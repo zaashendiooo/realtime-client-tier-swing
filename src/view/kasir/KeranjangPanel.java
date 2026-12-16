@@ -29,15 +29,12 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import model.kasir.CartItem;
+import model.kasir.PembayaranFactory;
+import model.kasir.PembayaranStrategy;
 import model.kasir.Transaksi;
 import net.miginfocom.swing.MigLayout;
 
-/**
- * Panel Keranjang Belanja di sisi kanan/bawah Terminal Kasir.
- * Dibangun sepenuhnya dengan MigLayout anti-overlap di setiap ukuran jendela.
- */
 public class KeranjangPanel extends RoundedPanel {
-
     private static final String CARD_EMPTY = "EMPTY";
     private static final String CARD_ITEMS = "ITEMS";
 
@@ -219,7 +216,6 @@ public class KeranjangPanel extends RoundedPanel {
         bottomSection.add(createSummaryRow("Total Item", lblItemCountVal, false), "growx");
         bottomSection.add(createSummaryRow("Total Bayar", lblTotalVal, true), "growx");
 
-        // Pilihan Metode Pembayaran (Tunai | QRIS)
         JPanel methodRow = new JPanel(new MigLayout("insets 4 0 0 0, gap 8, fillx", "[0:0, grow, fill][0:0, grow, fill]"));
         methodRow.setOpaque(false);
 
@@ -237,7 +233,6 @@ public class KeranjangPanel extends RoundedPanel {
         methodRow.add(btnQris, "growx, height 34!");
         bottomSection.add(methodRow, "growx");
 
-        // Detail Input Tunai / Info QRIS
         paymentDetailCards = new CardLayout();
         paymentDetailContainer = new JPanel(paymentDetailCards);
         paymentDetailContainer.setOpaque(false);
@@ -315,7 +310,6 @@ public class KeranjangPanel extends RoundedPanel {
         paymentDetailContainer.add(qrisBox, "QRIS");
         bottomSection.add(paymentDetailContainer, "growx");
 
-        // Tombol Utama Bayar & Kirim ke Barista (F9)
         btnBayar = new ThemeConfig.RoundedButton("", ThemeConfig.ACCENT_COBALT, ThemeConfig.ACCENT_COBALT_DARK, Color.WHITE, null, 12);
         btnBayar.setLayout(new BorderLayout());
         btnBayar.setMinimumSize(new Dimension(0, 44));
@@ -418,7 +412,6 @@ public class KeranjangPanel extends RoundedPanel {
         RoundedPanel row = new RoundedPanel(10, ThemeConfig.BG_CANVAS, ThemeConfig.BORDER_SOFT, 1f);
         row.setLayout(new MigLayout("wrap 1, insets 10, gap 4, fillx", "[0:0, grow, fill]"));
 
-        // Baris 1: Nama Menu (ellipsis otomatis tanpa overflow) + Tombol Hapus ×
         JPanel top = new JPanel(new BorderLayout(6, 0));
         top.setOpaque(false);
 
@@ -448,7 +441,6 @@ public class KeranjangPanel extends RoundedPanel {
         top.add(btnRemove, BorderLayout.EAST);
         row.add(top, "growx");
 
-        // Baris 2: Ringkasan kustomisasi & catatan
         JLabel lblVariant = new JLabel(item.getRingkasanKustomisasi());
         lblVariant.setFont(ThemeConfig.FONT_META);
         lblVariant.setForeground(ThemeConfig.TEXT_SECONDARY);
@@ -462,7 +454,6 @@ public class KeranjangPanel extends RoundedPanel {
             row.add(lblNote, "growx");
         }
 
-        // Baris 3: Stepper - qty + dan Subtotal Item
         JPanel bottomRow = new JPanel(new BorderLayout());
         bottomRow.setOpaque(false);
 
@@ -527,7 +518,8 @@ public class KeranjangPanel extends RoundedPanel {
     private void updatePaymentState() {
         boolean hasItems = !controller.getCartItems().isEmpty();
         long total = controller.getTotalBayar();
-        boolean isTunai = "Tunai".equalsIgnoreCase(selectedMethod);
+        PembayaranStrategy strategy = PembayaranFactory.create(selectedMethod);
+        boolean isTunai = "Tunai".equalsIgnoreCase(strategy.getNamaMetode());
 
         if (!hasItems) {
             lblKembalianVal.setText("Rp 0");
@@ -537,7 +529,7 @@ public class KeranjangPanel extends RoundedPanel {
         }
 
         if (!isTunai) {
-            lblKembalianVal.setText("Rp 0");
+            lblKembalianVal.setText(ThemeConfig.formatRupiah(strategy.hitungKembalian(total, 0L)));
             lblKembalianVal.setForeground(ThemeConfig.SUCCESS);
             btnBayar.setEnabled(!processingCheckout);
             return;
@@ -551,41 +543,41 @@ public class KeranjangPanel extends RoundedPanel {
             return;
         }
 
-        long diff = paid - total;
-        if (diff >= 0) {
+        if (strategy.isNominalValid(total, paid)) {
+            long diff = strategy.hitungKembalian(total, paid);
             lblKembalianVal.setText(ThemeConfig.formatRupiah(diff));
             lblKembalianVal.setForeground(ThemeConfig.SUCCESS);
             btnBayar.setEnabled(!processingCheckout);
         } else {
+            long diff = total - paid;
             lblKembalianVal.setText("Kurang " + ThemeConfig.formatRupiah(Math.abs(diff)));
             lblKembalianVal.setForeground(ThemeConfig.DANGER);
             btnBayar.setEnabled(false);
         }
     }
 
-    /**
-     * Dipanggil saat tombol Bayar & Kirim ke Barista atau shortcut F9 ditekan.
-     */
     public void triggerCheckout() {
         if (processingCheckout || controller.getCartItems().isEmpty()) {
             return;
         }
 
         long total = controller.getTotalBayar();
-        long paid = total;
+        long rawCash = "Tunai".equalsIgnoreCase(selectedMethod) ? parseCashInput() : total;
+        PembayaranStrategy strategy = PembayaranFactory.create(selectedMethod);
 
-        if ("Tunai".equalsIgnoreCase(selectedMethod)) {
-            paid = parseCashInput();
-            if (paid < total) {
-                JOptionPane.showMessageDialog(
-                        SwingUtilities.getWindowAncestor(this),
-                        "Uang bayar harus minimal sebesar Total Bayar (" + ThemeConfig.formatRupiah(total) + ").",
-                        "Pembayaran Tunai",
-                        JOptionPane.WARNING_MESSAGE);
-                txtUangDiterima.requestFocusInWindow();
-                return;
-            }
+        try {
+            strategy.validasi(total, rawCash);
+        } catch (IllegalArgumentException ex) {
+            JOptionPane.showMessageDialog(
+                    SwingUtilities.getWindowAncestor(this),
+                    "Uang bayar harus minimal sebesar Total Bayar (" + ThemeConfig.formatRupiah(total) + ").",
+                    "Pembayaran Tunai",
+                    JOptionPane.WARNING_MESSAGE);
+            txtUangDiterima.requestFocusInWindow();
+            return;
         }
+
+        long paid = strategy.hitungUangDiterima(total, rawCash);
 
         String rawCustomer = txtNamaPelanggan != null && txtNamaPelanggan.getText() != null
                 ? txtNamaPelanggan.getText().trim()
@@ -596,7 +588,7 @@ public class KeranjangPanel extends RoundedPanel {
         btnBayar.setEnabled(false);
 
         controller.checkout(
-                selectedMethod,
+                strategy.getNamaMetode(),
                 paid,
                 namaPelanggan,
                 savedTrx -> {

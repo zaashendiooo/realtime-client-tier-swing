@@ -19,12 +19,7 @@ import model.kasir.MetodePembayaran;
 import model.kasir.Transaksi;
 import model.kasir.TransaksiPageResponse;
 
-/**
- * Klien REST API untuk penyimpanan & riwayat transaksi (/transaksi)
- * dengan repositori in-memory mock berisi 3 transaksi awal eksak sesuai Excel studi kasus.
- */
-public class TransaksiApiClient {
-
+public class TransaksiApiClient implements IKasirTransaksiApi {
     private static final DateTimeFormatter NOTA_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final List<MetodePembayaran> MOCK_METODE = Arrays.asList(
             new MetodePembayaran(1, "Tunai", "Pembayaran uang tunai dengan hitung kembalian"),
@@ -34,7 +29,6 @@ public class TransaksiApiClient {
     private static int notaSequence = 3;
 
     static {
-        // Urutan terbaru di atas (003 -> 002 -> 001) sesuai data tabel transactions & transaction_details Excel
         MOCK_TRANSAKSI.add(new Transaksi(
                 "TRX-20261205-003",
                 LocalDateTime.of(2026, 12, 5, 10, 5, 45),
@@ -80,10 +74,17 @@ public class TransaksiApiClient {
                         new DetailTransaksi("KK-FD-001", "Roti Cokelat Klasik", "Standard", "-", "", 9000, 1, 9000))));
     }
 
+    @Override
     public List<MetodePembayaran> fetchMetodePembayaran() {
         return new ArrayList<>(MOCK_METODE);
     }
 
+    @Override
+    public TransaksiPageResponse fetchTransaksiPage(int page, int limit) throws Exception {
+        return fetchTransaksiPage(page, limit, null, "Semua", null, null);
+    }
+
+    @Override
     public TransaksiPageResponse fetchTransaksiPage(
             int page,
             int limit,
@@ -158,10 +159,11 @@ public class TransaksiApiClient {
         }
     }
 
+    @Override
     public List<Transaksi> fetchAllTransaksi() throws Exception {
         if (!AppConfig.USE_MOCK_DATA) {
-            TransaksiPageResponse page = fetchTransaksiPage(1, 100, null, null, null, null);
-            return page.getItems();
+            TransaksiPageResponse page = fetchTransaksiPage(1, 100);
+            return new ArrayList<>(page.getItems());
         }
 
         synchronized (MOCK_TRANSAKSI) {
@@ -169,6 +171,7 @@ public class TransaksiApiClient {
         }
     }
 
+    @Override
     public Transaksi saveTransaksi(Transaksi transaksi) throws Exception {
         if (!AppConfig.USE_MOCK_DATA) {
             String json = ApiClient.post("/transaksi", transaksi);

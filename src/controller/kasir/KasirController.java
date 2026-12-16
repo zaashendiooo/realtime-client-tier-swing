@@ -1,5 +1,7 @@
 package controller.kasir;
 
+import api.kasir.IKasirMenuApi;
+import api.kasir.IKasirTransaksiApi;
 import api.kasir.MenuApiClient;
 import api.kasir.TransaksiApiClient;
 import common.config.AppConfig;
@@ -9,22 +11,20 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import model.kasir.CartItem;
 import model.kasir.DetailTransaksi;
 import model.kasir.MenuItem;
+import model.kasir.PembayaranFactory;
+import model.kasir.PembayaranStrategy;
 import model.kasir.Transaksi;
 import worker.kasir.LoadMenuWorker;
 import worker.kasir.SaveTransaksiWorker;
 
-/**
- * Controller utama Modul Kasir: mengelola katalog menu, filter kategori & pencarian,
- * keranjang belanja beserta kustomisasi, dan proses checkout.
- */
 public class KasirController {
-
-    private final MenuApiClient menuApiClient;
-    private final TransaksiApiClient transaksiApiClient;
+    private final IKasirMenuApi menuApiClient;
+    private final IKasirTransaksiApi transaksiApiClient;
 
     private final List<MenuItem> masterMenus = new ArrayList<>();
     private final List<CartItem> cartItems = new ArrayList<>();
@@ -34,8 +34,12 @@ public class KasirController {
     private Consumer<List<MenuItem>> lastMenuLoadCallback;
 
     public KasirController() {
-        this.menuApiClient = new MenuApiClient();
-        this.transaksiApiClient = new TransaksiApiClient();
+        this(new MenuApiClient(), new TransaksiApiClient());
+    }
+
+    public KasirController(IKasirMenuApi menuApiClient, IKasirTransaksiApi transaksiApiClient) {
+        this.menuApiClient = Objects.requireNonNull(menuApiClient, "menuApiClient tidak boleh null");
+        this.transaksiApiClient = Objects.requireNonNull(transaksiApiClient, "transaksiApiClient tidak boleh null");
         if (AppConfig.USE_MOCK_DATA) {
             try {
                 loadMenusSync();
@@ -43,6 +47,10 @@ public class KasirController {
                 ex.printStackTrace();
             }
         }
+    }
+
+    public void loadMenus(Consumer<List<MenuItem>> onSuccess) {
+        loadMenus(onSuccess, null);
     }
 
     public void loadMenus(Consumer<List<MenuItem>> onSuccess, Consumer<String> onError) {
@@ -68,7 +76,9 @@ public class KasirController {
     public void loadMenusSync() throws Exception {
         List<MenuItem> menus = menuApiClient.fetchAllMenu();
         masterMenus.clear();
-        masterMenus.addAll(menus);
+        if (menus != null) {
+            masterMenus.addAll(menus);
+        }
         syncCartMenuReferences();
     }
 
@@ -120,7 +130,7 @@ public class KasirController {
             }
         }
         result.sort(Comparator.comparingInt(item -> getRemainingAvailableStock(item) > 0 ? 0 : 1));
-        return result;
+        return Collections.unmodifiableList(result);
     }
 
     public int getCartQtyForMenu(String menuId) {
@@ -152,9 +162,6 @@ public class KasirController {
         return Math.max(0, latestStock - getCartQtyForMenu(menu.getId()));
     }
 
-    /**
-     * Memperbarui stok dan status aktif menu di memori secara instan saat event WebSocket diterima.
-     */
     public boolean applyRealtimeMenuStockUpdate(String menuId, Integer stok, Boolean active) {
         if (menuId == null || menuId.isBlank()) {
             return false;
@@ -288,23 +295,27 @@ public class KasirController {
         long pajak = getPajakPb1();
         long total = subtotal + pajak;
 
-        long paidAmount;
-        long changeAmount;
-        if ("Tunai".equalsIgnoreCase(metodePembayaran)) {
-            if (uangDiterima < total) {
-                if (onError != null) {
-                    onError.accept("Uang diterima kurang dari total pembayaran.");
-                }
-                return;
+        PembayaranStrategy strategy = PembayaranFactory.create(metodePembayaran);
+        try {
+            strategy.validasi(total, uangDiterima);
+        } catch (IllegalArgumentException ex) {
+            if (onError != null) {
+                onError.accept(ex.getMessage());
             }
-            paidAmount = uangDiterima;
-            changeAmount = uangDiterima - total;
-        } else {
-            paidAmount = total;
-            changeAmount = 0;
+            return;
         }
 
-        Transaksi transaksi = buildTransaksi(metodePembayaran, namaPelanggan, subtotal, pajak, total, paidAmount, changeAmount);
+        long paidAmount = strategy.hitungUangDiterima(total, uangDiterima);
+        long changeAmount = strategy.hitungKembalian(total, uangDiterima);
+
+        Transaksi transaksi = buildTransaksi(
+                strategy.getNamaMetode(),
+                namaPelanggan,
+                subtotal,
+                pajak,
+                total,
+                paidAmount,
+                changeAmount);
         List<CartItem> snapshot = new ArrayList<>(cartItems);
 
         SaveTransaksiWorker worker = new SaveTransaksiWorker(
@@ -339,12 +350,14 @@ public class KasirController {
         long subtotal = getSubtotal();
         long pajak = getPajakPb1();
         long total = subtotal + pajak;
-        long paid = "Tunai".equalsIgnoreCase(metodePembayaran) ? uangDiterima : total;
-        long change = "Tunai".equalsIgnoreCase(metodePembayaran) ? (paid - total) : 0;
-        if (paid < total) {
-            throw new IllegalArgumentException("Pembayaran kurang");
-        }
-        Transaksi trx = buildTransaksi(metodePembayaran, namaPelanggan, subtotal, pajak, total, paid, change);
+
+        PembayaranStrategy strategy = PembayaranFactory.create(metodePembayaran);
+        strategy.validasi(total, uangDiterima);
+
+        long paid = strategy.hitungUangDiterima(total, uangDiterima);
+        long change = strategy.hitungKembalian(total, uangDiterima);
+
+        Transaksi trx = buildTransaksi(strategy.getNamaMetode(), namaPelanggan, subtotal, pajak, total, paid, change);
         List<CartItem> snapshot = new ArrayList<>(cartItems);
         menuApiClient.deductStock(snapshot);
         Transaksi saved = transaksiApiClient.saveTransaksi(trx);
